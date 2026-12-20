@@ -1,15 +1,21 @@
-"""`YouTubeAccount` con las librerías de Google: lo que usa la ventana."""
+"""`YouTubeAccount` con las librerías de Google: lo que usa la ventana.
+
+Las librerías de Google (~1 s de importar) se cargan al primer uso de verdad, que siempre es
+en una tarea de fondo: así la ventana abre sin esperarlas. Saber si hay cliente o permiso
+solo mira archivos (`files.py`)."""
 from __future__ import annotations
 
 import threading
 import time
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, List, Optional, Sequence, Tuple
 
 from ...domain.publishing import ExistingVideo, ScheduledVideo
 from ..contracts import PublishError, YouTubeAccount
-from . import auth
-from .api import YouTubeApi, previous_from, scheduled_from
+from .files import OAuthFiles
+
+if TYPE_CHECKING:
+    from .api import YouTubeApi
 
 RECENT_TTL_S = 120      # los vídeos recientes del canal valen 2 min: buscar el capítulo anterior
                         # justo después de leer el calendario no gasta otras ~110 unidades
@@ -17,7 +23,7 @@ RECENT_TTL_S = 120      # los vídeos recientes del canal valen 2 min: buscar el
 
 class GoogleYouTubeAccount(YouTubeAccount):
     def __init__(self, directory: Path, clock: Callable[[], float] = time.monotonic) -> None:
-        self._files = auth.OAuthFiles(directory)
+        self._files = OAuthFiles(directory)
         self._clock = clock
         self._recent: Optional[Tuple[float, List[dict]]] = None
         self._lock = threading.Lock()          # se llama desde tareas de fondo
@@ -26,12 +32,15 @@ class GoogleYouTubeAccount(YouTubeAccount):
         return self._files.client_secret.is_file()
 
     def install_client_secret(self, source: Path) -> None:
+        from . import auth
         auth.install_client_secret(self._files, source)
 
     def is_authorized(self) -> bool:
         return self._files.token.is_file()
 
     def connect(self) -> str:
+        from . import auth
+        from .api import YouTubeApi
         return YouTubeApi(auth.authorize(self._files)).channel_name()
 
     def channel_name(self) -> str:
@@ -39,10 +48,12 @@ class GoogleYouTubeAccount(YouTubeAccount):
 
     def disconnect(self) -> None:
         self._recent = None
+        from . import auth
         auth.forget(self._files)
 
     def scheduled_videos(self) -> List[ScheduledVideo]:
         """Siempre del canal (el calendario tiene que estar al día); guarda lo leído un rato."""
+        from .api import scheduled_from
         return scheduled_from(self._recent_videos(fresh=True))
 
     def existing_video(self, video_id: str) -> ExistingVideo:
@@ -55,6 +66,7 @@ class GoogleYouTubeAccount(YouTubeAccount):
         return self._api().video_thumbnail(video_id, destination)
 
     def previous_chapter(self, title: str) -> Optional[ExistingVideo]:
+        from .api import previous_from
         return previous_from(title, self._recent_videos(fresh=False))
 
     def _recent_videos(self, fresh: bool) -> List[dict]:
@@ -68,6 +80,8 @@ class GoogleYouTubeAccount(YouTubeAccount):
             return items
 
     def _api(self) -> YouTubeApi:
+        from . import auth
+        from .api import YouTubeApi
         credentials = auth.load_credentials(self._files)
         if credentials is None:
             raise PublishError(_reconnect_reason(self._files))
@@ -76,7 +90,9 @@ class GoogleYouTubeAccount(YouTubeAccount):
 
 def uploader_for(directory: Path) -> YouTubeApi:
     """Para el proceso de subida: el permiso guardado, sin abrir nunca el navegador."""
-    files = auth.OAuthFiles(directory)
+    from . import auth
+    from .api import YouTubeApi
+    files = OAuthFiles(directory)
     credentials = auth.load_credentials(files)
     if credentials is None:
         raise PublishError(_reconnect_reason(files) if files.token.is_file()
@@ -84,7 +100,8 @@ def uploader_for(directory: Path) -> YouTubeApi:
     return YouTubeApi(credentials)
 
 
-def _reconnect_reason(files: auth.OAuthFiles) -> str:
+def _reconnect_reason(files: OAuthFiles) -> str:
+    from . import auth
     if files.token.is_file() and not auth.has_all_scopes(files.token):
         return ("La app necesita un permiso nuevo (meter los vídeos en listas de reproducción): "
                 "pulsa «Desconectar» y luego «Conectar con YouTube» en Configuración › Publicar.")

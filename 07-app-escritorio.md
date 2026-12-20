@@ -16,9 +16,20 @@ en otro proceso y lee su informe CSV.
 
 Una vez: `py -m pip install -r src\requirements-app.txt` (instala PySide6, QtMultimedia, las librerías de YouTube y el OCR).
 
-- Doble clic en `abrir_app.bat`, o desde `src/`: `py -m shorts_app`.
-- Para un `.exe`: doble clic en `construir_app.bat` → `dist\GeneradorShorts\GeneradorShorts.exe`
-  (ffmpeg sigue haciendo falta en el PATH).
+- **Acceso directo «Gameplay Studio»** (escritorio y menú Inicio, con el icono de la app):
+  se crea con `py tools/acceso_directo.py` (desde `src/`). Abre el código de esta carpeta con
+  `pythonw`, sin consola: siempre la versión al día, sin recompilar nada. También vale
+  `abrir_app.bat` o, desde `src/`, `py -m shorts_app`.
+- **`.exe`:** doble clic en `construir_app.bat` → `dist\GameplayStudio\GameplayStudio.exe`
+  (ffmpeg sigue haciendo falta en el PATH). Es una foto del código del momento: tras cada
+  cambio hay que volver a construirlo. `py tools/acceso_directo.py --exe` apunta el acceso
+  directo al .exe.
+- **Icono:** `src/shorts_app/ui/resources/app/icono.svg`; el `.ico` (ventana, barra de tareas y
+  .exe) se rehace con `py tools/icono_app.py`.
+- **Ventana:** se puede hacer pequeña (mínimo 460 × 380); lo que no cabe hace scroll.
+- **Arranque (~1,4 s hasta ver la ventana, antes ~2,5 s):** las librerías de Google (~1 s) y el
+  OCR (~0,4 s) no se importan al abrir, sino la primera vez que se usan (siempre en segundo
+  plano). Si se añade algo pesado, que siga esa regla (`tests/test_app_startup.py`).
 
 **Más rápido:** si el vídeo ya se analizó en otra salida junto a él (p. ej. `shorts_salida_v18`),
 al generar en una carpeta nueva la app copia ese análisis a `<salida>/.cache` antes de lanzar el

@@ -45,7 +45,7 @@ from .services.system_shell import DesktopShell
 from .services.text_reader import default_recognizer
 from .services.video_inspector import FFmpegVideoInspector
 from .ui import MainWindow
-from .ui.theme import apply_theme
+from .ui.theme import APP_NAME, app_icon, apply_theme
 from .uploader import UPLOADS_DIR, YOUTUBE_DIR
 
 
@@ -115,7 +115,7 @@ class App:
 
 def build_app(data_dir: Path) -> App:
     """Crea la ventana y todo lo que necesita. `data_dir`: preferencias y pines guardados."""
-    window = MainWindow(f"Generador de Shorts {__version__}")
+    window = MainWindow(f"{APP_NAME} {__version__}")
     home = window.home_page
     autopilot_running = [lambda: False]     # se conecta al final (el botón se crea después)
 
@@ -227,21 +227,41 @@ def build_app(data_dir: Path) -> App:
 
 
 def _youtube_account(directory: Path) -> YouTubeAccount:
-    """Con las librerías de Google si están; si no, la app abre igual y explica qué instalar."""
+    """Con las librerías de Google si están; si no, la app abre igual y explica qué instalar.
+    Solo se comprueba que estén: se importan al primer uso, en segundo plano (~1 s menos al abrir)."""
+    import importlib.util
     try:
-        from .services.youtube.account import GoogleYouTubeAccount
-    except ImportError:
+        missing = any(importlib.util.find_spec(name) is None
+                      for name in ("googleapiclient", "google_auth_oauthlib", "google.oauth2", "httplib2"))
+    except (ImportError, ValueError):
+        missing = True
+    if missing:
         return UnavailableYouTubeAccount()
+    from .services.youtube.account import GoogleYouTubeAccount
     return GoogleYouTubeAccount(directory)
 
 
 def main() -> int:
+    _own_taskbar_entry()
     qt_app = QApplication(sys.argv)
-    qt_app.setApplicationName("Generador de Shorts")
+    qt_app.setApplicationName(APP_NAME)
+    qt_app.setWindowIcon(app_icon())    # ventana, barra de tareas y Alt+Tab
     apply_theme(qt_app)
     app = build_app(app_data_dir())
     app.window.showMaximized()   # pines, vídeo y capítulos comparten pantalla
     return qt_app.exec()
+
+
+def _own_taskbar_entry() -> None:
+    """Sin esto Windows agrupa la ventana con «pythonw.exe» y enseña el icono de Python en la
+    barra de tareas, no el de la app."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GameplayStudio.App")
+    except (AttributeError, OSError):
+        pass
 
 
 def _connect_autopilot(window: MainWindow, main: MainPresenter, montage: MontagePresenter,

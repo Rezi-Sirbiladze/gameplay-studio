@@ -23,7 +23,8 @@ exe = EXE(
     pyz,
     a.scripts,
     exclude_binaries=True,
-    name="GeneradorShorts",
+    name="GameplayStudio",
+    icon="src/shorts_app/ui/resources/app/icono.ico",   # el del .exe en el Explorador y accesos directos
     console=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="GeneradorShorts")
+coll = COLLECT(exe, a.binaries, a.datas, name="GameplayStudio")

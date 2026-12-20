@@ -10,7 +10,6 @@ import json
 import os
 import shutil
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +20,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 from ..contracts import PublishError
+from .files import OAuthFiles  # noqa: F401 (se reexporta: auth.OAuthFiles)
 
 # Subir vídeos, leer el canal (qué hay programado) y meter lo subido en listas de reproducción.
 # Las listas (`playlistItems.insert`) solo admiten `youtube.force-ssl` o `youtube`: es un permiso
@@ -30,19 +30,6 @@ SCOPES = ("https://www.googleapis.com/auth/youtube.upload",
           "https://www.googleapis.com/auth/youtube.force-ssl")
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 SUCCESS_PAGE = "Listo: ya puedes cerrar esta pestaña y volver a la app de Shorts."
-
-
-@dataclass(frozen=True)
-class OAuthFiles:
-    directory: Path
-
-    @property
-    def client_secret(self) -> Path:
-        return self.directory / "cliente_oauth.json"
-
-    @property
-    def token(self) -> Path:
-        return self.directory / "permiso.json"
 
 
 def install_client_secret(files: OAuthFiles, source: Path) -> None:

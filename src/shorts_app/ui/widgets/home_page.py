@@ -12,17 +12,18 @@ from typing import Dict, List, Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton,
-                               QVBoxLayout, QWidget)
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from shorts.config import VIDEO_EXTENSIONS
 
 from ...domain import Progress
 from ...presenters.autopilot_presenter import Step, StepState
-from ..theme import Palette, icon, icon_pixmap
+from ..theme import APP_NAME, Palette, icon, icon_pixmap
 from .common import as_card, muted_label
 
 _FILTER = "Vídeos ({})".format(" ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS))
 _CONTENT_WIDTH = 620
+_MIN_CONTENT_WIDTH = 380
 _STEP_ICONS: Dict[StepState, tuple] = {
     StepState.PENDING: ("circle", Palette.MUTED),
     StepState.RUNNING: ("loader-circle", Palette.ACCENT),
@@ -51,7 +52,7 @@ class HomePage(QWidget):
         self._drop = QLabel("Arrastra aquí el vídeo\no pulsa para elegirlo")
         self._drop.setObjectName("homeDrop")
         self._drop.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._drop.setMinimumHeight(170)
+        self._drop.setMinimumHeight(110)
         self._drop.setCursor(Qt.CursorShape.PointingHandCursor)
         self._drop.mousePressEvent = lambda _event: self._choose_file()   # toda la zona es el botón
         self._video_detail = muted_label("")
@@ -189,10 +190,10 @@ class HomePage(QWidget):
             widget.setVisible(bool(lines))
 
     def show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Generador de Shorts", message)
+        QMessageBox.warning(self, APP_NAME, message)
 
     def confirm(self, question: str) -> bool:
-        return QMessageBox.question(self, "Generador de Shorts", question) == QMessageBox.StandardButton.Yes
+        return QMessageBox.question(self, APP_NAME, question) == QMessageBox.StandardButton.Yes
 
     def set_browse_directory(self, path: Optional[Path]) -> None:
         self._browse_dir = str(path) if path else ""
@@ -215,7 +216,7 @@ class HomePage(QWidget):
             self.source_selected.emit(Path(path))
 
     def _build_layout(self, settings: QPushButton) -> None:
-        title = QLabel("Generador de Shorts")
+        title = QLabel(APP_NAME)
         title.setObjectName("homeTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top = QHBoxLayout()
@@ -224,7 +225,9 @@ class HomePage(QWidget):
 
         card = QWidget()
         as_card(card)
-        card.setFixedWidth(_CONTENT_WIDTH)
+        card.setMaximumWidth(_CONTENT_WIDTH)      # se encoge con la ventana (Rezi, 20 dic)
+        card.setMinimumWidth(_MIN_CONTENT_WIDTH)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         buttons = QHBoxLayout()
         buttons.addStretch()
         buttons.addWidget(self._create)

@@ -26,11 +26,12 @@ class RapidOcrRecognizer(TextRecognizer):
 
     @staticmethod
     def installed() -> bool:
+        """Solo mira si está el paquete, sin importarlo (~0,4 s): se carga al primer uso."""
+        import importlib.util
         try:
-            import rapidocr_onnxruntime  # noqa: F401
-        except ImportError:
+            return importlib.util.find_spec("rapidocr_onnxruntime") is not None
+        except (ImportError, ValueError):
             return False
-        return True
 
     def read(self, image: Path) -> List[TextLine]:
         engine = self._get_engine()

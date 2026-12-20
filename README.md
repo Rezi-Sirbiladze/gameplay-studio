@@ -52,8 +52,9 @@ se descarga el modelo de Whisper (~1,6 GB).
 > En Windows Python se lanza con `py`. Si en tu equipo funciona `python`, también vale:
 > el `.bat` usa `py` si existe y, si no, `python`.
 
-Para la app abre `abrir_app.bat`. Para tener un `.exe`, usa `construir_app.bat`
-(queda en `dist\GeneradorShorts\`).
+Para la app, crea su acceso directo (escritorio y menú Inicio, con icono) con
+`py tools/acceso_directo.py` desde `src/`, o abre `abrir_app.bat`. Para tener un `.exe`, usa
+`construir_app.bat` (queda en `dist\GameplayStudio\`).
 
 > **Documentación completa** (contexto, decisiones, algoritmos, historial de iteraciones y cómo
 > seguir iterando): [`00-indice.md`](00-indice.md).

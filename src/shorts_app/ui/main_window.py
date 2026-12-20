@@ -14,17 +14,20 @@ from typing import Callable, List, Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from ..domain import GeneratedClip, Progress, VideoInfo, format_hms, format_size
 from ..presenters import FormValues
 from .widgets import (AnalysisCard, ChaptersPage, HomePage, MontagePage, OptionsForm, PinsPage, ProgressPanel,
                       PublishPage, ResultsTable, ShortEditorDialog, VideoPanel)
-from .theme import Palette, icon
+from .theme import APP_NAME, Palette, icon
 from .widgets.common import SectionHeader, as_card, as_tooltip, icon_button, step_header
 
 LEFT_WIDTH = 360
+# La ventana se puede hacer pequeña (Rezi, 20 dic): lo que no cabe hace scroll en vez de
+# obligar a un mínimo enorme (antes ~1490 × 860, lo que pedía Configuración).
+MIN_WIDTH, MIN_HEIGHT = 460, 380
 _TAB_ICONS = ("wand-sparkles", "map-pin", "film", "upload")
 PINS_TAB = 1
 MONTAGE_TAB = 2
@@ -61,6 +64,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(title)
         self.setAcceptDrops(True)
         self.resize(1320, 860)
+        self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
         self._close_guard: Callable[[], bool] = lambda: True
 
         self._home = HomePage()
@@ -106,11 +110,11 @@ class MainWindow(QMainWindow):
         return self._home
 
     def show_settings(self) -> None:
-        self._screens.setCurrentWidget(self._settings)
+        self._screens.setCurrentWidget(self._settings_screen)
 
     def show_home(self) -> None:
         self._pins.pause()   # que no siga sonando el vídeo de Pines
-        self._screens.setCurrentWidget(self._home)
+        self._screens.setCurrentWidget(self._home_screen)
 
     @property
     def pins_page(self) -> PinsPage:
@@ -193,10 +197,10 @@ class MainWindow(QMainWindow):
         self._results_title.setText(f"Shorts ({len(clips)})" if clips else "Shorts")
 
     def show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Generador de Shorts", message)
+        QMessageBox.warning(self, APP_NAME, message)
 
     def confirm(self, question: str) -> bool:
-        answer = QMessageBox.question(self, "Generador de Shorts", question)
+        answer = QMessageBox.question(self, APP_NAME, question)
         return answer == QMessageBox.StandardButton.Yes
 
     def set_status(self, message: str, error: bool = False) -> None:
@@ -210,7 +214,7 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
-        (self._home if self._screens.currentWidget() is self._home else self._video).dropEvent(event)
+        (self._home if self._screens.currentWidget() is self._home_screen else self._video).dropEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self._close_guard():
@@ -221,10 +225,12 @@ class MainWindow(QMainWindow):
     # --- construcción --------------------------------------------------------------------
     def _build_layout(self) -> QWidget:
         self._settings = self._build_settings()
+        self._home_screen = _scrollable_both(self._home)
+        self._settings_screen = _scrollable_both(self._settings)
         self._screens = QStackedWidget()
-        self._screens.addWidget(self._home)
-        self._screens.addWidget(self._settings)
-        self._screens.setCurrentWidget(self._home)
+        self._screens.addWidget(self._home_screen)
+        self._screens.addWidget(self._settings_screen)
+        self._screens.setCurrentWidget(self._home_screen)
         return self._screens
 
     def _build_settings(self) -> QWidget:
@@ -366,6 +372,15 @@ def _padded(content: QWidget) -> QWidget:
     layout.setContentsMargins(6, 10, 6, 6)
     layout.addWidget(content, stretch=1)
     return page
+
+
+def _scrollable_both(content: QWidget) -> QScrollArea:
+    """Una pantalla entera: si la ventana es más pequeña que lo que pide, hace scroll."""
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidget(content)
+    return scroll
 
 
 def _scrollable(content: QWidget, min_width: int = 0) -> QScrollArea:

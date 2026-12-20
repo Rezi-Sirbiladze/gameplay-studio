@@ -325,6 +325,16 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   pero sin actos que signifiquen algo. Pendiente: cómo delimitar misiones (avisos de misión
   del juego o lo que dice Rezi).
 
+## app 0.68.0 — Ventana pequeña, icono, .exe y arranque (20 dic)
+- Rezi: no podía hacer la ventana más pequeña, quería un icono, no depender del .bat y que
+  abriera más rápido. Medido: 2,5 s hasta la ventana, de ellos 1 s en importar las librerías de
+  Google (solo para saber si el canal está conectado, que es mirar dos archivos) y 0,4 s en
+  importar el OCR (solo para saber si está instalado). Ahora se cargan al primer uso: ~1,4 s.
+  Lo que queda: Python + Qt (~0,2 s), numpy y el motor (~0,5 s), crear la ventana (~0,3 s).
+- El mínimo de la ventana lo ponía Configuración (columna izquierda + Pines + Capítulos).
+  Cada pantalla va dentro de un scroll; mínimo 460 × 380.
+- Acceso directo con icono a `pythonw -m shorts_app` (siempre al día) y .exe con icono.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

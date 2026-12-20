@@ -1,5 +1,14 @@
 # Changelog
 
+## App 0.68.0 — 20 dic 2026 (ventana pequeña, icono, .exe y arranque rápido)
+- La ventana se puede hacer pequeña (mínimo 460 × 380; antes ~1490 × 860 por Configuración):
+  cada pantalla hace scroll si no cabe y la tarjeta de inicio se estrecha.
+- Icono propio (un Short vertical con el «play», en ámbar) en la ventana, la barra de tareas
+  y el .exe; la app pasa a llamarse «Gameplay Studio» en la ventana. El .exe es
+  `dist\GameplayStudio\GameplayStudio.exe`; `tools/acceso_directo.py` crea el acceso directo.
+- Arranque de ~2,5 s a ~1,4 s: las librerías de Google y el OCR se cargan al primer uso, no al
+  abrir. 634 tests.
+
 ## Motor 3.25.0 / App 0.67.0 — 20 dic 2026 (primera grabación de The Witcher 1)
 - En la penumbra la imagen cambia menos aunque pase lo mismo: el cambio de imagen se mide como
   si tuviera brillo 0,2 (`lit_change`, `dark_reference`). Un segundo oscuro que se mueve ya no

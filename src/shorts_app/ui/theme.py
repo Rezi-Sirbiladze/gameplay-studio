@@ -25,6 +25,8 @@ _ICONS = RESOURCES / "icons"
 _QSS_ICONS = _ICONS / "qss"          # ya coloreados: la hoja de estilos no sabe de currentColor
 _QSS_ICONS_MARK = "@ICONS@"
 _FONTS = RESOURCES / "fonts"
+APP_ICON = RESOURCES / "app" / "icono.ico"   # se rehace desde icono.svg con tools/icono_app.py
+APP_NAME = "Gameplay Studio"
 
 BODY_FAMILY = "Barlow"
 TITLE_FAMILY = "Barlow Semi Condensed"
@@ -57,6 +59,11 @@ def apply_theme(app: QApplication) -> None:
     app.setFont(font)
     if STYLE_SHEET.is_file():
         app.setStyleSheet(style_sheet())
+
+
+def app_icon() -> QIcon:
+    """El icono propio de la app (todos los tamaños de Windows en un .ico)."""
+    return QIcon(str(APP_ICON)) if APP_ICON.is_file() else QIcon()
 
 
 def style_sheet() -> str:
