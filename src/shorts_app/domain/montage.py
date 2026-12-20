@@ -38,6 +38,10 @@ YOUTUBE_MIN_CHAPTERS = 3         # y necesita al menos 3 para enseñarlos
 KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe"}
 
 
+# Icono fijo en los capítulos del montaje para lo que no es de un capítulo del vídeo (Rezi, 20 dic:
+# «los resúmenes no llevan emojis»; el resto lleva el del capítulo del vídeo, como en la pestaña).
+_FIXED_ICONS = {"intro": "🎮", "outro": "👋", "fallo": "❌"}
+
 # Tipo de trozo → tipo de capítulo cuyo nombre lleva (valores de domain.chapters.ChapterKind).
 _FIXED_TITLES: Dict[str, str] = {}
 _NAMED_KINDS = {"jefe": "jefe", "cine": "cine", "dialogo": "dialogo"}
@@ -83,6 +87,7 @@ class MontagePiece:
     include: bool = True             # el usuario puede quitar trozos de la lista
     title: str = ""                  # nombre del capítulo (p. ej. el del jefe), si se sabe
     peak: int = -1                   # segundo del golpe (pico de volumen, golpe de gracia); -1 = no se sabe
+    icon: str = ""                   # emoji de su capítulo en la descripción de YouTube ("" = ninguno)
 
     @property
     def duration(self) -> int:
@@ -151,29 +156,31 @@ def _starts(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]]) -
     return result
 
 
-def named_pieces(pieces: Sequence[MontagePiece], chapters: Sequence[Tuple[int, str, str]],
+def named_pieces(pieces: Sequence[MontagePiece], chapters: Sequence[Tuple],
                  by_act: bool = False) -> List[MontagePiece]:
     """Pone a cada trozo de jefe o escena el nombre del capítulo en el que cae (por su mitad:
     los capítulos van redondeados y pueden empezar unos segundos después que el trozo).
 
-    `chapters`: (inicio, tipo, título) de los capítulos del vídeo (los de la pestaña, con los
-    nombres de jefe leídos o escritos a mano). Las peleas no llevan nombre: son «Pelea».
+    `chapters`: (inicio, tipo, título[, icono]) de los capítulos del vídeo (los de la pestaña,
+    con los nombres de jefe leídos o escritos a mano). Las peleas no llevan nombre: son «Pelea».
+    Cada trozo lleva también el icono de ese capítulo (o uno fijo: presentación, despedida, fallo).
     """
-    ordered = sorted(chapters)
+    ordered = sorted((tuple(c) + ("",))[:4] for c in chapters)
     named = []
     for piece in pieces:
-        title = ""
+        title, icon = "", ""
         if piece.kind in _FIXED_TITLES:           # las muertes van juntas al final: «Muertes»
             title = _FIXED_TITLES[piece.kind]
         elif by_act and piece.kind not in ("intro", "outro"):      # resumen por actos: todo lleva el de su acto
             current = [c for c in ordered if c[0] <= piece.start + 1]
-            title = current[-1][2].strip() if current else ""
+            title, icon = (current[-1][2].strip(), current[-1][3]) if current else ("", "")
         elif piece.kind in _NAMED_KINDS:
             middle = (piece.start + piece.end) // 2
             current = [c for c in ordered if c[0] <= middle]
             if current and current[-1][1] == _NAMED_KINDS[piece.kind]:
-                title = current[-1][2].strip()
-        named.append(replace(piece, title=title))
+                title, icon = current[-1][2].strip(), current[-1][3]
+        icon = _FIXED_ICONS.get(piece.kind, icon) if not (piece.kind == "fallo" and title) else icon
+        named.append(replace(piece, title=title, icon=icon))
     return named
 
 
@@ -181,7 +188,7 @@ def youtube_chapters(pieces: Sequence[MontagePiece], starts: Optional[Sequence[f
     """Capítulos para la descripción del montaje en YouTube: los trozos seguidos con el mismo
     nombre van juntos; uno de menos de 10 s se une al anterior. Vacío si salen menos de 3
     (YouTube no los enseña)."""
-    runs: List[List] = []                       # [inicio en el montaje, nombre, duración]
+    runs: List[List] = []                       # [inicio en el montaje, nombre, duración, icono]
     chosen = included(pieces)
     begins = _starts(pieces, starts)
     for k, piece in enumerate(chosen):
@@ -192,7 +199,7 @@ def youtube_chapters(pieces: Sequence[MontagePiece], starts: Optional[Sequence[f
         if joins:
             runs[-1][2] += length
         else:
-            runs.append([offset, piece.label, length])
+            runs.append([offset, piece.label, length, piece.icon])
     merged: List[List] = []
     for run in runs:                            # tras unir, un tramo corto también se une al anterior
         if merged and (run[2] < YOUTUBE_MIN_CHAPTER or merged[-1][1] == run[1]):
@@ -201,7 +208,7 @@ def youtube_chapters(pieces: Sequence[MontagePiece], starts: Optional[Sequence[f
             merged.append(run)
     if len(merged) < YOUTUBE_MIN_CHAPTERS:
         return []
-    return [f"{_mmss(start)} {name}" for start, name, _ in merged]
+    return [f"{_mmss(start)} " + (f"[{icon}] " if icon else "") + name for start, name, _, icon in merged]
 
 
 def montage_description(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]] = None) -> str:

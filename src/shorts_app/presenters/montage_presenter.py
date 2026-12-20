@@ -240,7 +240,7 @@ class MontagePresenter:
         chapters = self._chapters()
         if not pieces or chapters is None:
             return pieces
-        return named_pieces(pieces, [(c.start, c.kind.value, c.title) for c in chapters.chapters],
+        return named_pieces(pieces, [(c.start, c.kind.value, c.title, c.icon) for c in chapters.chapters],
                             by_act=kind is MontageKind.SUMMARY and len(chapters.chapters) >= 2)
 
     def _proposed(self, options: MontageOptions) -> Optional[List[MontagePiece]]:

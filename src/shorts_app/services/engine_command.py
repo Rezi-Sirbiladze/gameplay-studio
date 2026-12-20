@@ -90,7 +90,9 @@ def montage_job(request: MontageRequest) -> EngineJob:
         args += ["--estilo", request.style]
     for piece in request.pieces:
         title = " ".join(piece.title.split())
-        suffix = f":{piece.kind}:{title}" if title else (f":{piece.kind}" if piece.kind else "")
+        icon = f"[{piece.icon}]" if piece.icon else ""
+        suffix = (f":{piece.kind}{icon}:{title}" if title
+                  else (f":{piece.kind}{icon}" if piece.kind or icon else ""))
         peak = f"@{piece.peak}~{piece.score:g}" if piece.start <= piece.peak < piece.end else ""
         args += ["--tramo", f"{piece.start}-{piece.end}{peak}{suffix}"]
     return EngineJob(Engine.MONTAGE, tuple(args))
