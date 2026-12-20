@@ -264,7 +264,7 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   2 s antes).
 - Resumen 234 → 191 s: trozos leídos del original, negros buscados a 320x180 en la GPU, máscara
   fija para las esquinas oscuras. Fotogramas comparados: iguales a simple vista.
-- Bench: `Videos\Shorts\pruebas\medir_analisis.py`, `medir_shorts.py`, `medir_resumen.py`.
+- Bench: `medir_analisis.py`, `medir_shorts.py`, `medir_resumen.py` (scripts de prueba sueltos, ya borrados).
 
 ## 3.20.0 — Rendimiento, segunda tanda (16 dic)
 - Rezi: «otras 5 tandas, quiero más de todo… sin perder calidad». Perfil en su PC

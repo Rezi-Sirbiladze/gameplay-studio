@@ -39,7 +39,7 @@ gameplay-studio/
 
 ## Dónde vive
 
-- **Carpeta de trabajo:** `%USERPROFILE%\Videos\Shorts\gameplay-studio` (antes `shorts-generator`; renombrada el 20 dic 2026)
+- **Carpeta de trabajo:** `%USERPROFILE%\Videos\gameplay-studio` (antes `Videos\Shorts\shorts-generator`; renombrada el 20 dic 2026). Salidas de la app: `%USERPROFILE%\Videos\gameplay-studio-salida\<vídeo>`; las pruebas, en carpetas nuevas aparte.
 - **Control de versiones:** repositorio git en esta carpeta (ver `.gitignore`: sin salidas, cachés ni credenciales).
 - Carpeta `Videos` ordenada (12 dic 2026):
   - `nte 1.mkv` y la última salida (`shorts_salida_v20`) siguen junto al vídeo. No mover

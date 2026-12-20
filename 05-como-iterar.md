@@ -7,7 +7,7 @@ El ciclo que funcionó: **generar → revisar → mejorar → volver a generar**
 Desde `src/`:
 
 ```powershell
-py -m shorts "%USERPROFILE%\Videos\nte 1.mkv" -o "%USERPROFILE%\Videos\Shorts\shorts_salida_vN" --prefijo NTE
+py -m shorts "%USERPROFILE%\Videos\nte 1.mkv" -o "%USERPROFILE%\Videos\pruebas\salida_vN" --prefijo NTE
 ```
 
 - Usa una carpeta de salida nueva en cada iteración (`_v7`, `_v8`…) para poder comparar.
@@ -19,7 +19,7 @@ py -m shorts "%USERPROFILE%\Videos\nte 1.mkv" -o "%USERPROFILE%\Videos\Shorts\sh
 ## 2. Revisar
 
 ```powershell
-py tools\hojas_contacto.py "%USERPROFILE%\Videos\Shorts\shorts_salida_vN"
+py tools\hojas_contacto.py "%USERPROFILE%\Videos\pruebas\salida_vN"
 ```
 
 Crea `<salida>\_revision\<clip>.jpg` con 10 fotogramas (uno cada 3 s) del vídeo horizontal
