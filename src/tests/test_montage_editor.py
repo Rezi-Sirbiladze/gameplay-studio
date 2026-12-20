@@ -1010,7 +1010,7 @@ class NoDeathWordOnYouTubeTest(unittest.TestCase):
         from shorts_app.domain.publishing import DEATHS_TITLE, ShortCandidate, propose_short_titles
         short = ShortCandidate(file=Path("SHORT_9_montaje_fails.mp4"), kind="fails", start=10, end=290)
         titles = propose_short_titles("GTA 3 #9", [short], [])
-        self.assertEqual(titles, {short.file.name: f"{DEATHS_TITLE} | GTA 3 #9"})
+        self.assertEqual(titles, {short.file.name: f"{DEATHS_TITLE} · GTA 3 #9"})
         for text in (*titles.values(), *KIND_LABELS.values()):
             self.assertNotIn("muert", text.lower())
 

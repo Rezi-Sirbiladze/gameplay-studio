@@ -72,7 +72,7 @@ class CleanAndVoteTest(unittest.TestCase):
 
     def test_default_titles(self):
         self.assertTrue(is_default_boss_title("Jefe 12"))
-        self.assertFalse(is_default_boss_title("Jefe 1 | Taygedo"))
+        self.assertFalse(is_default_boss_title("Jefe 1 · Taygedo"))
         self.assertFalse(is_default_boss_title("Taygedo"))
 
 

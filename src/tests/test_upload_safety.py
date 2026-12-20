@@ -44,7 +44,7 @@ class RegistryTest(_TempDir):
     def test_moved_output_folder_is_still_recognised(self):
         registry = JsonUploadRegistry(self.dir / "registro.json")
         before = self.file("SHORT_nte_1_jefe01_0-40-10.mp4", 1234)
-        registry.record(before, UploadRecord("abc", "Jefe | NTE"))
+        registry.record(before, UploadRecord("abc", "Jefe · NTE"))
         moved = self.dir / "otra" / before.name
         moved.parent.mkdir()
         before.rename(moved)

@@ -1,5 +1,11 @@
 # Changelog
 
+## App 0.69.0 — 20 dic 2026 (títulos con «·» y del vídeo en YouTube)
+- Los títulos de los Shorts y del resumen salen de la serie y el número del vídeo completo en
+  YouTube («Grand Theft Aero · GTA III #9» → «Resumen · GTA III #9»). En GTA 3 salió
+  «Resumen | gta3 9», el nombre del archivo.
+- Separador «·» en vez de «|» en todos los títulos («Mint · NTE #2»), como los pone Rezi.
+
 ## App 0.68.0 — 20 dic 2026 (ventana pequeña, icono, .exe y arranque rápido)
 - La ventana se puede hacer pequeña (mínimo 460 × 380; antes ~1490 × 860 por Configuración):
   cada pantalla hace scroll si no cabe y la tarjeta de inicio se estrecha.

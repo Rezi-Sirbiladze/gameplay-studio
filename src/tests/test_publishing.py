@@ -66,8 +66,8 @@ class TitlesTest(unittest.TestCase):
     def test_numbered_titles_and_named_boss(self):
         shorts = [_short("a.mp4", start=100), _short("b.mp4", "jefe", 700), _short("c.mp4", "jefe", 1250)]
         titles = propose_short_titles("LOTF #13", shorts, CHAPTERS)
-        self.assertEqual(titles, {"a.mp4": "LOTF #13 1", "b.mp4": "Congregador de Carroña | LOTF #13",
-                                  "c.mp4": "Jefe 2 | LOTF #13"})   # sin nombre aún: al menos se sabe cuál
+        self.assertEqual(titles, {"a.mp4": "LOTF #13 1", "b.mp4": "Congregador de Carroña · LOTF #13",
+                                  "c.mp4": "Jefe 2 · LOTF #13"})   # sin nombre aún: al menos se sabe cuál
 
     def test_boss_short_cut_by_a_chapter_change_finds_its_boss(self):
         # Empieza explorando y acaba en el combate (golpe de gracia): la mitad cae fuera.
@@ -619,7 +619,7 @@ class PublishPresenterTest(unittest.TestCase):
         self.assertEqual(self.view.settings.first_day, date(2026, 12, 22))
         self.assertIn("lun 21 dic", self.view.note)
         self.assertEqual([r.title for r in self.view.rows],
-                         ["LOTF #13", "LOTF #13 1", "Congregador de Carroña | LOTF #13"])
+                         ["LOTF #13", "LOTF #13 1", "Congregador de Carroña · LOTF #13"])
         self.assertEqual([r.when for r in self.view.rows], ["mar 22 dic, 20:00"] * 2 + ["mié 23 dic, 20:00"])
         self.assertEqual(self.view.can_upload, (True, "Subir y programar 3 vídeos"))
 
@@ -654,7 +654,7 @@ class PublishPresenterTest(unittest.TestCase):
         self.presenter.on_upload()
         self.assertEqual(len(self.runner.jobs), 1)
         self.assertEqual([i.title for i in self.jobs.plans[0]],
-                         ["LOTF #13", "LOTF #13 1", "Congregador de Carroña | LOTF #13"])
+                         ["LOTF #13", "LOTF #13 1", "Congregador de Carroña · LOTF #13"])
 
     def test_nothing_without_credentials_or_connection(self):
         self.account.secret = False
@@ -755,10 +755,10 @@ class PublishPresenterTest(unittest.TestCase):
     def test_unnamed_boss_is_flagged_but_does_not_block(self):
         self.shorts.append(_short("s3.mp4", "jefe", 1250))
         self._ready()
-        self.assertEqual(self.view.rows[3].title, "Jefe 2 | LOTF #13")
+        self.assertEqual(self.view.rows[3].title, "Jefe 2 · LOTF #13")
         self.assertTrue(any("Jefe 2 (20:50)" in p for p in self.view.problems))
         self.assertTrue(self.view.can_upload[0])
-        self.presenter.on_title_edited("s3.mp4", "Dragón | LOTF #13")
+        self.presenter.on_title_edited("s3.mp4", "Dragón · LOTF #13")
         self.assertFalse(any("Sin nombre" in p for p in self.view.problems))
 
     def test_disconnect(self):

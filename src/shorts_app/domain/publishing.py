@@ -361,7 +361,7 @@ def propose_short_titles(series: str, shorts: Sequence[ShortCandidate], chapters
             if not who and mission:
                 seen[mission] += 1          # varios en la misma misión: (1), (2)… para no repetir
                 who = f"{mission} ({seen[mission]})" if repeated[mission] > 1 else mission
-        titles[short.file.name] = f"{who} | {series}" if who and series else (who or f"{series} {number}")
+        titles[short.file.name] = f"{who}{TITLE_SEPARATOR}{series}" if who and series else (who or f"{series} {number}")
     return titles
 
 
@@ -399,7 +399,7 @@ def chapter_number(title: str) -> Optional[Tuple[str, int]]:
     «Primer vistazo · Neverness To Everness» → ('neverness to everness', 1). None si no hay
     serie («42») o es un montaje de la app («Resumen | NTE #1»)."""
     title = title.strip()
-    if any(re.match(rf"{re.escape(label.casefold())}( #\d+)? \|", title.casefold()) for label in MONTAGE_TITLES.values()):
+    if any(re.match(rf"{re.escape(label.casefold())}( #\d+)? [·|]", title.casefold()) for label in MONTAGE_TITLES.values()):
         return None
     tail = _SEPARATORS.split(title)[-1]
     match = _TRAILING_NUMBER.match(tail)
@@ -480,7 +480,8 @@ def build_plan(draft: PublishDraft, long_video: Optional[Path], chapters_text: s
     speakers = speakers or {}
     base_tags = video_tags(parse_tags(draft.tags), existing_long.tags if existing_long else (),
                            previous.tags if previous else ())
-    proposed = propose_short_titles(draft.long_title, ordered, chapters, speakers)
+    base = title_base(draft, existing_long)
+    proposed = propose_short_titles(base, ordered, chapters, speakers)
     to_upload = [s for s in ordered if draft.choice(s.file.name).include and s.file not in uploaded]
     items: List[UploadItem] = []
     shorts_day = first_day
@@ -521,7 +522,7 @@ def build_plan(draft: PublishDraft, long_video: Optional[Path], chapters_text: s
                if draft.choice(m.file.name).include and m.file not in uploaded and not m.stale]
     days = montage_days(first_short_day, shorts_days, len(pending))
     for montage, day in zip(pending, days):
-        title = draft.choice(montage.file.name).title.strip() or montage_title(draft.long_title, montage.kind)
+        title = draft.choice(montage.file.name).title.strip() or montage_title(base, montage.kind)
         text = "\n\n".join(part for part in (montage.chapters.strip(), description) if part)
         items.append(UploadItem(montage.file, UploadKind.MONTAGE, title, text, schedule.at(day), montage.kind,
                                 tags=base_tags, thumbnail_at=MONTAGE_FRAME_SECOND))
@@ -553,6 +554,20 @@ def thumbnail_second(short: ShortCandidate) -> float:
     return own_length(short) / 2
 
 
+TITLE_SEPARATOR = " · "     # «Mint · GTA III #9», como los títulos de Rezi (20 dic: «quiero que use ·»)
+
+
+def title_base(draft: "PublishDraft", existing_long: Optional[ExistingVideo] = None) -> str:
+    """De qué vídeo son los Shorts y el resumen: la serie y el número del vídeo completo.
+    Con el vídeo ya en YouTube, de su título («Grand Theft Aero · GTA III #9» → «GTA III #9»);
+    si no, del título escrito. GTA 3 (20 dic): el resumen salió «Resumen | gta3 9», el nombre
+    del archivo, aunque el vídeo en YouTube se llamaba «… · GTA III #9»."""
+    title = draft.long_title
+    if draft.long_source == LongSource.YOUTUBE and existing_long is not None and existing_long.title.strip():
+        title = existing_long.title
+    return _SEPARATORS.split(title.strip())[-1].strip() if title.strip() else ""
+
+
 def montage_title(long_title: str, kind: str) -> str:
     """«Resumen | NTE #2» (como los Shorts de jefe: lo que es, y de qué vídeo). Si el título del
     capítulo no lleva número es el primero: «Resumen | Neverness To Everness #1», como lo puso
@@ -564,7 +579,7 @@ def montage_title(long_title: str, kind: str) -> str:
     found = chapter_number(long_title)
     if found and not _TRAILING_NUMBER.match(_SEPARATORS.split(long_title)[-1]):
         long_title = f"{long_title} #{found[1]}"
-    return f"{label} | {long_title}"
+    return f"{label}{TITLE_SEPARATOR}{long_title}"
 
 
 def montage_days(first_day: date, shorts_days: int, count: int) -> List[date]:

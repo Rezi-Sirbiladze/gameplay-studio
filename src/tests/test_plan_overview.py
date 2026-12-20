@@ -18,7 +18,7 @@ def _short(n, day, tags=("nte",)):
 class DescribePlanTest(unittest.TestCase):
     def test_everything_it_will_do(self):
         shorts = [_short(n, date(2026, 12, 21 + n), ("Taygedo", "nte") if n == 1 else ("nte",)) for n in range(1, 11)]
-        summary = UploadItem(Path("r.mp4"), UploadKind.MONTAGE, "Resumen | NTE #2", publish_at=SCHEDULE.at(date(2026, 12, 27)),
+        summary = UploadItem(Path("r.mp4"), UploadKind.MONTAGE, "Resumen · NTE #2", publish_at=SCHEDULE.at(date(2026, 12, 27)),
                              clip_kind="resumen", thumbnail=Path("miniatura_resumen.jpg"), tags=("nte", "gameplay"))
         lines = describe_plan(shorts + [summary], SCHEDULE,
                               PlanContext("Otra cosa · NTE #2", "la del vídeo completo", "RESUMEN #2"))

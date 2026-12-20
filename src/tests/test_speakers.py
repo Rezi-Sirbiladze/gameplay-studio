@@ -80,8 +80,8 @@ class PublishingTest(unittest.TestCase):
         shorts = [_short("d1.mp4", "dialogo", 100), _short("d2.mp4", "dialogo", 300), _short("j.mp4", "jefe", 700)]
         speakers = {"d1.mp4": ["Mint", "Sakiri"]}
         titles = propose_short_titles("LOTF #13", shorts, CHAPTERS, speakers)
-        self.assertEqual(titles, {"d1.mp4": "Mint y Sakiri | LOTF #13", "d2.mp4": "LOTF #13 2",
-                                  "j.mp4": "Congregador de Carroña | LOTF #13"})
+        self.assertEqual(titles, {"d1.mp4": "Mint y Sakiri · LOTF #13", "d2.mp4": "LOTF #13 2",
+                                  "j.mp4": "Congregador de Carroña · LOTF #13"})
         items = build_plan(PublishDraft(long_title="LOTF #13"), Path("nte 13.mkv"), "", shorts, CHAPTERS,
                            date(2026, 12, 22), SCHEDULE, speakers=speakers)
         by_file = {i.file.name: i for i in items}
@@ -146,7 +146,7 @@ class PresenterTest(unittest.TestCase):
         presenter.on_shown()
         presenter.refresh()
         self.assertEqual(reader.calls, [(Path("nte 13.mkv"), 100, 130)])     # solo el de conversación, una vez
-        self.assertEqual([r.title for r in view.rows[1:]], ["Mint | LOTF #13", "LOTF #13 2"])
+        self.assertEqual([r.title for r in view.rows[1:]], ["Mint · LOTF #13", "LOTF #13 2"])
         # Otra salida con un Short que se llama igual: no hereda el nombre, se lee el suyo.
         reader.names = []
         shorts[:] = [_short("otra/d1.mp4", "dialogo", 500)]

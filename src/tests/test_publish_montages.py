@@ -40,7 +40,7 @@ class MontagePlanTest(unittest.TestCase):
     def test_spread_between_the_shorts_with_title_chapters_and_link(self):
         items = self._plan()
         montages = [i for i in items if i.kind == UploadKind.MONTAGE]
-        self.assertEqual([i.title for i in montages], ["La historia | NTE #1", "Peleas | NTE #1"])
+        self.assertEqual([i.title for i in montages], ["La historia · NTE #1", "Peleas · NTE #1"])
         self.assertEqual([_day(i.publish_at) for i in montages], [date(2026, 12, 25), date(2026, 12, 28)])
         self.assertEqual(montages[0].description, f"00:00 Mint\n02:00 Rey\n\nVídeo completo: {LONG_LINK_PLACEHOLDER}")
         self.assertEqual(montages[1].description, f"Vídeo completo: {LONG_LINK_PLACEHOLDER}")
@@ -53,7 +53,7 @@ class MontagePlanTest(unittest.TestCase):
         self.assertEqual([i.title for i in montages], ["Los 4 jefes"])
         uploaded = {Path("S_1_montaje_historia.mp4")}
         self.assertEqual([i.title for i in self._plan(uploaded=uploaded) if i.kind == UploadKind.MONTAGE],
-                         ["Peleas | NTE #1"])
+                         ["Peleas · NTE #1"])
 
     def test_days_never_repeat(self):
         start = date(2026, 12, 22)
@@ -112,7 +112,7 @@ class MontageFilesTest(unittest.TestCase):
         for file in (long, montage):
             file.write_bytes(b"x")
         items = [UploadItem(long, UploadKind.LONG, "NTE #1", "", SCHEDULE.at(date(2026, 12, 22))),
-                 UploadItem(montage, UploadKind.MONTAGE, "La historia | NTE #1",
+                 UploadItem(montage, UploadKind.MONTAGE, "La historia · NTE #1",
                             f"Vídeo completo: {LONG_LINK_PLACEHOLDER}", SCHEDULE.at(date(2026, 12, 25)))]
         uploader = _FakeUploader()
         upload_all(items, long, uploader, JsonUploadRegistry(self.dir / "r.json"), io.StringIO())
@@ -136,7 +136,7 @@ class PublishMontagesTest(unittest.TestCase):
     def test_listed_editable_and_in_the_summary(self):
         row = self.view.rows[-1]
         self.assertEqual((row.key, row.kind, row.title), ("S_1_montaje_historia.mp4", "Montaje",
-                                                         "La historia | NTE #1"))
+                                                         "La historia · NTE #1"))
         self.assertEqual(row.thumbnail, Path("S_1_montaje_historia.jpg"))
         self.presenter.on_title_edited("S_1_montaje_historia.mp4", "Los jefes de NTE")
         self.assertEqual(self.view.rows[-1].title, "Los jefes de NTE")
@@ -163,6 +163,17 @@ class SummaryNumberTest(unittest.TestCase):
     def test_a_first_chapter_without_number_says_one(self):
         """Rezi (20 dic): «al resumen en el título ¿no le falta #1?» (su miniatura dice RESUMEN #1)."""
         from shorts_app.domain.publishing import chapter_number, montage_title
-        self.assertEqual(montage_title("Neverness To Everness", "resumen"), "Resumen | Neverness To Everness #1")
-        self.assertEqual(montage_title("NTE #2", "resumen"), "Resumen | NTE #2")
-        self.assertIsNone(chapter_number("Resumen | Neverness To Everness #1"))   # no es un capítulo
+        self.assertEqual(montage_title("Neverness To Everness", "resumen"), "Resumen · Neverness To Everness #1")
+        self.assertEqual(montage_title("NTE #2", "resumen"), "Resumen · NTE #2")
+        self.assertIsNone(chapter_number("Resumen · Neverness To Everness #1"))   # no es un capítulo
+
+
+class TitleBaseTest(unittest.TestCase):
+    def test_titles_come_from_the_video_on_youtube(self):
+        """GTA 3 (20 dic): «Resumen | gta3 9» (el archivo) en vez de «Resumen · GTA III #9»."""
+        from shorts_app.domain.publishing import LongSource, PublishDraft, montage_title, title_base
+        from shorts_app.domain.publishing import ExistingVideo
+        draft = PublishDraft(long_title="gta3 9", long_source=LongSource.YOUTUBE)
+        existing = ExistingVideo("0Yo_eUW4Co0", "Grand Theft Aero · GTA III #9", None)
+        self.assertEqual(montage_title(title_base(draft, existing), "resumen"), "Resumen · GTA III #9")
+        self.assertEqual(title_base(PublishDraft(long_title="NTE #2")), "NTE #2")

@@ -108,7 +108,7 @@ class SummaryTest(unittest.TestCase):
 
     def test_is_created_automatically_and_published_as_summary(self):
         self.assertIn(MontageKind.SUMMARY, AUTO_KINDS)
-        self.assertEqual(montage_title("NTE #1", "resumen"), "Resumen | NTE #1")
+        self.assertEqual(montage_title("NTE #1", "resumen"), "Resumen · NTE #1")
 
     def test_boss_gets_its_name_and_an_impact_on_the_final_blow(self):
         pieces = [MontagePiece(10, 14, "accion", 2.0, peak=11),

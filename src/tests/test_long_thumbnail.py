@@ -188,14 +188,14 @@ class MissionTitleAndSharpnessTest(unittest.TestCase):
         shorts = [ShortCandidate(Path("a.mp4"), "accion", 10, 40), ShortCandidate(Path("b.mp4"), "accion", 242, 272),
                   ShortCandidate(Path("c.mp4"), "accion", 600, 630)]
         self.assertEqual(propose_short_titles("GTA 3 #9", shorts, chapters),
-                         {"a.mp4": "GTA 3 #9 1", "b.mp4": "Plaster Blaster | GTA 3 #9", "c.mp4": "GTA 3 #9 3"})
+                         {"a.mp4": "GTA 3 #9 1", "b.mp4": "Plaster Blaster · GTA 3 #9", "c.mp4": "GTA 3 #9 3"})
         twice = shorts + [ShortCandidate(Path("d.mp4"), "accion", 300, 330)]
         titles = propose_short_titles("GTA 3 #9", twice, chapters)
         self.assertEqual((titles["b.mp4"], titles["d.mp4"]),
-                         ("Plaster Blaster (1) | GTA 3 #9", "Plaster Blaster (2) | GTA 3 #9"))
+                         ("Plaster Blaster (1) · GTA 3 #9", "Plaster Blaster (2) · GTA 3 #9"))
 
     def test_a_stray_word_is_not_a_mission(self):
-        """NTE (20 dic): «Grandiosa (1) | Neverness To Everness», «TAYGEDO | …», «UITOP | …»."""
+        """NTE (20 dic): «Grandiosa (1) · Neverness To Everness», «TAYGEDO | …», «UITOP | …»."""
         from shorts_app.domain.chapters import Chapter, ChapterKind
         from shorts_app.domain.publishing import mission_name
         for title in ("Grandiosa", "TAYGEDO", "UITOP", "Hotori (Chuppa)"):

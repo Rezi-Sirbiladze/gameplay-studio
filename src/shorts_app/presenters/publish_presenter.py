@@ -20,7 +20,7 @@ from ..domain.long_thumbnail import ThumbnailPlan, plan_thumbnail, thumbnail_fil
 from ..domain.speakers import SPEAKER_KINDS
 from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
                                  ShortCandidate, UploadItem, UploadKind, build_plan, earliest_day, first_free_day,
-                                 format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, move, next_long_title, ordered_shorts, parse_video_id, plan_problems,
+                                 format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, next_long_title, ordered_shorts, parse_video_id, plan_problems,
                                  propose_short_titles, repeated_moments, short_boss, youtube_url)
 from ..services.contracts import (BackgroundTasks, LongThumbnailMaker, SummaryThumbnailMaker, PreferencesStore, PublishDraftStore, PublishError, ShortsRunner, SystemShell,
                                   SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
@@ -367,7 +367,7 @@ class PublishPresenter:
             proposed = self._proposed_titles().get(key, "")
             self._set_draft(self._draft.with_choice(key, title="" if title.strip() == proposed else title))
         elif montage := self._montage(key):
-            proposed = montage_title(self._draft.long_title, montage.kind)
+            proposed = montage_title(self._title_base(), montage.kind)
             self._set_draft(self._draft.with_choice(key, title="" if title.strip() == proposed else title))
 
     def on_include_toggled(self, key: str, include: bool) -> None:
@@ -473,6 +473,9 @@ class PublishPresenter:
         self._show()
         self._tasks.run(lambda: self._account.existing_video(video_id),
                         lambda video, error: self._on_existing(video_id, video, error))
+
+    def _title_base(self) -> str:
+        return title_base(self._draft, self._existing)
 
     def _series_title(self) -> str:
         """El título que dice la serie y el capítulo: el del vídeo completo en YouTube si ya está
@@ -643,7 +646,7 @@ class PublishPresenter:
 
     def _proposed_titles(self) -> Dict[str, str]:
         ordered = ordered_shorts(self._shorts, self._draft.order)
-        return propose_short_titles(self._draft.long_title, ordered, self._chapter_list().chapters,
+        return propose_short_titles(self._title_base(), ordered, self._chapter_list().chapters,
                                     self._speakers_by_name())
 
     def _plan(self) -> List[UploadItem]:
@@ -775,7 +778,7 @@ class PublishPresenter:
             rows.append(replace(row, moment=format_timestamp(short.start), thumbnail=self._thumbs.get(short.file)))
         for montage in self._montages:
             choice = self._draft.choice(montage.file.name)
-            title = choice.title or montage_title(self._draft.long_title, montage.kind)
+            title = choice.title or montage_title(self._title_base(), montage.kind)
             row = self._row(montage.file, MONTAGE_LABEL, title, choice.include, planned, uploaded)
             if montage.stale and montage.file not in uploaded:
                 row = replace(row, when=STALE_MONTAGE)

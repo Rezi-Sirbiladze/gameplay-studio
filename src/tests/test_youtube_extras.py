@@ -26,8 +26,8 @@ from tests.test_publishing import (CHAPTERS, NOW, SCHEDULE, _FakeAccount, _FakeJ
 
 class SeriesTest(unittest.TestCase):
     def test_previous_chapter_of_the_same_series(self):
-        videos = [("a", "NTE #1"), ("b", "Taygedo | NTE #1"), ("c", "NTE #1-3"), ("d", "nte  #2"),
-                  ("e", "NTE #4"), ("f", "LOTF #3"), ("g", "Resumen | NTE #1")]
+        videos = [("a", "NTE #1"), ("b", "Taygedo · NTE #1"), ("c", "NTE #1-3"), ("d", "nte  #2"),
+                  ("e", "NTE #4"), ("f", "LOTF #3"), ("g", "Resumen · NTE #1")]
         self.assertEqual(previous_chapter("NTE #3", videos), "d")
         self.assertEqual(previous_chapter("NTE #2", videos), "a")
         self.assertEqual(previous_chapter("NTE #1", videos), "")
@@ -40,11 +40,11 @@ class SeriesTest(unittest.TestCase):
                   ("a2", "Saqueo entre las ruinas · ARC Raiders #2"),
                   ("w10", "Pistas en los callejones · The Witcher #10"),
                   ("n1", "Primer vistazo a Hethereau · Neverness To Everness"),
-                  ("r1", "Resumen | Neverness To Everness")]
+                  ("r1", "Resumen · Neverness To Everness")]
         self.assertEqual(previous_chapter("Extracción al límite · ARC Raiders #3", videos), "a2")
         self.assertEqual(previous_chapter("Otra cosa · Neverness To Everness #2", videos), "n1")
         self.assertEqual(previous_chapter("Lo que sea · The Witcher #11", videos), "w10")
-        self.assertIsNone(chapter_number("Resumen | NTE #2"))
+        self.assertIsNone(chapter_number("Resumen · NTE #2"))
         self.assertEqual(summary_caption("Extracción al límite · ARC Raiders #3"), "RESUMEN #3")
         self.assertEqual(summary_caption("Primer vistazo a Hethereau · Neverness To Everness"), "RESUMEN #1")
 
