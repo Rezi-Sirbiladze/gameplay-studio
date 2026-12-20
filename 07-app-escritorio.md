@@ -24,8 +24,8 @@ Una vez: `py -m pip install -r src\requirements-app.txt` (instala PySide6, QtMul
   (ffmpeg sigue haciendo falta en el PATH). Es una foto del código del momento: tras cada
   cambio hay que volver a construirlo. `py tools/acceso_directo.py --exe` apunta el acceso
   directo al .exe.
-- **Icono:** `src/shorts_app/ui/resources/app/icono.svg`; el `.ico` (ventana, barra de tareas y
-  .exe) se rehace con `py tools/icono_app.py`.
+- **Icono** («del horizontal al vertical», elegido por Rezi): `src/shorts_app/ui/resources/app/icono.png`; él y el `.ico` (ventana, barra de tareas y
+  .exe) se dibujan con `py tools/icono_app.py`.
 - **Ventana:** se puede hacer pequeña (mínimo 460 × 380); lo que no cabe hace scroll.
 - **Arranque (~1,4 s hasta ver la ventana, antes ~2,5 s):** las librerías de Google (~1 s) y el
   OCR (~0,4 s) no se importan al abrir, sino la primera vez que se usan (siempre en segundo
