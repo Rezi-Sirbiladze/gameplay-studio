@@ -1,0 +1,259 @@
+"""Montajes: vídeos HORIZONTALES hechos a cortes.
+
+Rezi (13 dic): peleas e historia aprovechan lo que NO va en ningún Short (los jefes ya van
+enteros en sus Shorts). El **resumen** junta todo el vídeo (peleas, escenas y jefes, también lo
+de los Shorts) en unos minutos.
+
+Aquí está lo común: opciones, el trozo (`MontagePiece`), los nombres, el índice .txt y los
+capítulos para YouTube. Qué cortes lleva cada
+montaje (cortes cortos centrados en los golpes) está en `highlights.py`; sus efectos, en
+`montage_style.py`. Lógica pura: las señales y los Shorts hechos los pone
+`services/montage_source.py`.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .formatting import format_hms
+
+Range = Tuple[int, int]          # (inicio, fin exclusivo) en segundos del vídeo original
+
+DEAD_RUN = 3                     # s de pantalla muerta seguida (menú, carga) que se quitan
+MIN_TARGET_MINUTES, MAX_TARGET_MINUTES = 1, 10
+MIN_PIECE_SECONDS, MAX_PIECE_SECONDS = 3, 6     # jugadas de 3-6 s (el ejemplo de montaje de Rezi)
+HEIGHTS = (720, 1080, 1440)
+DEFAULT_HEIGHT = 1080
+# Menos que esto no es un vídeo: en GTA 3 (gta3 9, 19 dic) la historia fuera de los Shorts eran
+# 5 trozos de 11 s. «Crear los tres» se lo salta; a mano se avisa y se puede crear igualmente.
+MIN_MONTAGE_SECONDS = 30
+MIN_DEATHS_SHORT = 5            # muertes o fallos para su Short: con 3 salía uno de 15 s (NTE), muy flojo
+
+CHAPTERS_HEADER = "Capítulos (para la descripción de YouTube):"
+INDEX_HEADER = "De dónde sale cada trozo:"
+YOUTUBE_MIN_CHAPTER = 10         # s: YouTube no acepta capítulos más cortos
+YOUTUBE_MIN_CHAPTERS = 3         # y necesita al menos 3 para enseñarlos
+
+KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe"}
+
+
+# Tipo de trozo → tipo de capítulo cuyo nombre lleva (valores de domain.chapters.ChapterKind).
+_FIXED_TITLES: Dict[str, str] = {}
+_NAMED_KINDS = {"jefe": "jefe", "cine": "cine", "dialogo": "dialogo"}
+
+
+class MontageKind(str, Enum):
+    FIGHTS = "peleas"
+    STORY = "historia"
+    SUMMARY = "resumen"          # todo el vídeo en pocos minutos (también lo que está en Shorts)
+    DEATHS = "fails"           # un Short VERTICAL con todas tus muertes y fallos seguidos
+
+
+# Todos, para «Crear los tres», en este orden: lo más corto de hacer primero.
+ALL_KINDS = (MontageKind.FIGHTS, MontageKind.STORY, MontageKind.SUMMARY, MontageKind.DEATHS)
+# El que se crea solo al terminar los Shorts (Rezi, 13 dic: un botón que «genera resumen y
+# shorts» y lo sube todo). Peleas e historia se siguen pudiendo crear en Configuración.
+AUTO_KINDS = (MontageKind.SUMMARY, MontageKind.DEATHS)    # Rezi (19 dic): sí al Short de muertes
+
+
+@dataclass(frozen=True)
+class MontageOptions:
+    kind: MontageKind = MontageKind.FIGHTS
+    reel_minutes: int = 2            # peleas: duración aproximada del montaje
+    max_cut: int = 6                 # peleas: lo más largo que dura una jugada
+    include_dialogue: bool = True    # historia: también las conversaciones
+    height: int = DEFAULT_HEIGHT     # alto del vídeo (16:9): 720, 1080 o 1440
+    auto_after_shorts: bool = True   # al terminar de generar Shorts, crear los montajes solos
+
+    def normalized(self) -> "MontageOptions":
+        """Dentro de los límites (las preferencias guardadas pueden traer cualquier cosa)."""
+        return replace(self,
+                       reel_minutes=_clamp(self.reel_minutes, MIN_TARGET_MINUTES, MAX_TARGET_MINUTES),
+                       max_cut=_clamp(self.max_cut, MIN_PIECE_SECONDS, MAX_PIECE_SECONDS),
+                       height=self.height if self.height in HEIGHTS else DEFAULT_HEIGHT)
+
+
+@dataclass(frozen=True)
+class MontagePiece:
+    start: int
+    end: int
+    kind: str                        # accion | cine | dialogo (como los Shorts)
+    score: float = 0.0
+    include: bool = True             # el usuario puede quitar trozos de la lista
+    title: str = ""                  # nombre del capítulo (p. ej. el del jefe), si se sabe
+    peak: int = -1                   # segundo del golpe (pico de volumen, golpe de gracia); -1 = no se sabe
+
+    @property
+    def duration(self) -> int:
+        return self.end - self.start
+
+    @property
+    def label(self) -> str:
+        return self.title or KIND_LABELS.get(self.kind) or self.kind or "Trozo"
+
+
+# --- elegir los trozos ------------------------------------------------------------------------
+def dead_ranges(dead: Sequence[bool], min_run: int = DEAD_RUN) -> List[Range]:
+    """Los tramos de `min_run` s o más de pantalla muerta seguida (menú, carga, negro)."""
+    runs, run_start = [], None
+    for t in range(len(dead) + 1):
+        is_dead = t < len(dead) and dead[t]
+        if is_dead and run_start is None:
+            run_start = t
+        elif not is_dead and run_start is not None:
+            if t - run_start >= min_run:
+                runs.append((run_start, t))
+            run_start = None
+    return runs
+
+
+def subtract(ranges: Sequence[Range], used: Sequence[Range]) -> List[Range]:
+    """Lo que queda de `ranges` quitando los tramos de `used`."""
+    parts = [r for r in ranges if r[1] > r[0]]
+    for used_start, used_end in used:
+        parts = [piece for start, end in parts
+                 for piece in ((start, min(end, used_start)), (max(start, used_end), end))
+                 if piece[1] > piece[0]]
+    return parts
+
+
+# --- lo que se enseña ------------------------------------------------------------------------
+def included(pieces: Sequence[MontagePiece]) -> List[MontagePiece]:
+    return [p for p in pieces if p.include]
+
+
+def total_seconds(pieces: Sequence[MontagePiece]) -> int:
+    return sum(p.duration for p in included(pieces))
+
+
+def toggled(pieces: Sequence[MontagePiece], index: int, include: bool) -> List[MontagePiece]:
+    return [replace(p, include=include) if i == index else p for i, p in enumerate(pieces)]
+
+
+def montage_index(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]] = None) -> List[str]:
+    """Dónde está cada trozo en el montaje y de dónde sale («00:00  Pelea · 0:12:30»).
+    Va en un .txt junto al montaje (sirve para la descripción o para encontrar el original).
+    `starts`: dónde empieza de verdad cada trozo (con transiciones y sin negros); sin
+    ellos, uno detrás de otro."""
+    return [f"{_mmss(int(start))}  {piece.label} · {format_hms(piece.start)} del vídeo original"
+            for piece, start in zip(included(pieces), _starts(pieces, starts))]
+
+
+def _starts(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]]) -> List[float]:
+    chosen = included(pieces)
+    if starts is not None and len(starts) == len(chosen):
+        return list(starts)
+    result, offset = [], 0.0
+    for piece in chosen:
+        result.append(offset)
+        offset += piece.duration
+    return result
+
+
+def named_pieces(pieces: Sequence[MontagePiece], chapters: Sequence[Tuple[int, str, str]],
+                 by_act: bool = False) -> List[MontagePiece]:
+    """Pone a cada trozo de jefe o escena el nombre del capítulo en el que cae (por su mitad:
+    los capítulos van redondeados y pueden empezar unos segundos después que el trozo).
+
+    `chapters`: (inicio, tipo, título) de los capítulos del vídeo (los de la pestaña, con los
+    nombres de jefe leídos o escritos a mano). Las peleas no llevan nombre: son «Pelea».
+    """
+    ordered = sorted(chapters)
+    named = []
+    for piece in pieces:
+        title = ""
+        if piece.kind in _FIXED_TITLES:           # las muertes van juntas al final: «Muertes»
+            title = _FIXED_TITLES[piece.kind]
+        elif by_act and piece.kind not in ("intro", "outro"):      # resumen por actos: todo lleva el de su acto
+            current = [c for c in ordered if c[0] <= piece.start + 1]
+            title = current[-1][2].strip() if current else ""
+        elif piece.kind in _NAMED_KINDS:
+            middle = (piece.start + piece.end) // 2
+            current = [c for c in ordered if c[0] <= middle]
+            if current and current[-1][1] == _NAMED_KINDS[piece.kind]:
+                title = current[-1][2].strip()
+        named.append(replace(piece, title=title))
+    return named
+
+
+def youtube_chapters(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]] = None) -> List[str]:
+    """Capítulos para la descripción del montaje en YouTube: los trozos seguidos con el mismo
+    nombre van juntos; uno de menos de 10 s se une al anterior. Vacío si salen menos de 3
+    (YouTube no los enseña)."""
+    runs: List[List] = []                       # [inicio en el montaje, nombre, duración]
+    chosen = included(pieces)
+    begins = _starts(pieces, starts)
+    for k, piece in enumerate(chosen):
+        offset = int(begins[k])
+        length = (int(begins[k + 1]) if k + 1 < len(chosen) else offset + piece.duration) - offset
+        joins = runs and (runs[-1][1] == piece.label     # los trozos seguidos del mismo nombre, y un
+                          or (piece.kind == "fallo" and not piece.title))   # fallo sin acto: del anterior
+        if joins:
+            runs[-1][2] += length
+        else:
+            runs.append([offset, piece.label, length])
+    merged: List[List] = []
+    for run in runs:                            # tras unir, un tramo corto también se une al anterior
+        if merged and (run[2] < YOUTUBE_MIN_CHAPTER or merged[-1][1] == run[1]):
+            merged[-1][2] += run[2]
+        else:
+            merged.append(run)
+    if len(merged) < YOUTUBE_MIN_CHAPTERS:
+        return []
+    return [f"{_mmss(start)} {name}" for start, name, _ in merged]
+
+
+def montage_description(pieces: Sequence[MontagePiece], starts: Optional[Sequence[float]] = None) -> str:
+    """El .txt que acompaña al montaje: capítulos para YouTube y de dónde sale cada trozo."""
+    chapters = youtube_chapters(pieces, starts)
+    blocks = []
+    if chapters:
+        blocks.append(CHAPTERS_HEADER + "\n" + "\n".join(chapters))
+    blocks.append(INDEX_HEADER + "\n" + "\n".join(montage_index(pieces, starts)))
+    return "\n\n".join(blocks) + "\n"
+
+
+def chapters_from_description(text: str) -> str:
+    """Los capítulos para YouTube que `montage_description` puso en el .txt ("" si no hay)."""
+    lines = text.splitlines()
+    if CHAPTERS_HEADER not in lines:
+        return ""
+    chapters = []
+    for line in lines[lines.index(CHAPTERS_HEADER) + 1:]:
+        if not line.strip():
+            break
+        chapters.append(line.strip())
+    return "\n".join(chapters)
+
+
+def montage_kind_of(file_name: str) -> str:
+    """«SHORT_1_montaje_jefes.mp4» → «jefes» ("" si no es un montaje de la app)."""
+    stem = file_name.rsplit(".", 1)[0]
+    marker = "_montaje_"
+    if marker not in stem or stem.endswith(".parcial"):
+        return ""
+    kind = stem.rsplit(marker, 1)[1]
+    return kind if kind in {k.value for k in MontageKind} else ""
+
+
+def montage_file_name(prefix: str, chapter: str, kind: MontageKind) -> str:
+    """SHORT_1_montaje_peleas.mp4: mismo prefijo y capítulo que los Shorts de ese vídeo."""
+    return f"{prefix}_{chapter}_montaje_{kind.value}.mp4"
+
+
+def _mmss(seconds: int) -> str:
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+def _overlaps(a: Range, b: Range, gap: int = 0) -> bool:
+    return not (a[1] + gap <= b[0] or b[1] + gap <= a[0])
+
+
+def _clamp(value: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return low

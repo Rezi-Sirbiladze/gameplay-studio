@@ -1,0 +1,219 @@
+"""`MontageSource` con el análisis guardado del motor: no vuelve a leer el vídeo.
+
+Usa las mismas piezas que los Shorts automáticos para que «pelea», «jefe» y «escena»
+signifiquen lo mismo en toda la app: las zonas de pelea (`ActionScorer`), los combates de jefe
+y las escenas (`EventDetector`), los segundos muertos (`DeadTime`) y los picos por segundo de
+las sugerencias de pines (`moment_scores`), que es donde se corta.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from shorts.analysis import VideoSignals
+from shorts.config import DetectionSettings, ScoringSettings
+from shorts.detection import EventDetector, Interval, split_by_flag
+from shorts.planning.action import ActionScorer
+from shorts.planning.boss import BossClipBuilder
+from shorts.planning.dead_time import DeadTime, lit_change
+
+from shorts.speech import exclamation_seconds, saved_words
+
+from .chapter_detector import boss_attempts, chapter_labels
+from ..domain.deaths import all_deaths, death_pieces, deaths_short
+from ..domain.highlights import (DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
+                                 summary_cuts)
+from ..domain.montage import MIN_DEATHS_SHORT, MontageKind, MontageOptions, MontagePiece, Range, dead_ranges, subtract
+from ..domain.suggestions import moment_scores
+from ..domain.publishing import ShortCandidate
+from .contracts import MontageSource
+from .signals_lookup import find_signals
+
+FIGHT_ZONE_SECONDS = 12          # tramos de pelea en los que se busca el golpe de cada corte
+
+ShortsReader = Callable[[Path, Path], List[ShortCandidate]]
+SignalsFinder = Callable[[Path, Optional[Path]], Optional[Tuple[VideoSignals, Path]]]
+
+
+# Sus Shorts entran enteros en el resumen (NTE 1: con solo un trozo por jefe, sus combates casi
+# no salían). Las escenas, no: cada una abre su acto con unos segundos.
+FEATURED_KINDS = ("accion", "pin", "jefe")
+
+
+class SignalsMontageSource(MontageSource):
+    def __init__(self, shorts_reader: ShortsReader, finder: SignalsFinder = find_signals,
+                 detection: Optional[DetectionSettings] = None, scoring: Optional[ScoringSettings] = None) -> None:
+        self._shorts = shorts_reader
+        self._find = finder
+        self._d = detection or DetectionSettings()
+        self._scoring = scoring or ScoringSettings()
+        # Lo caro (detectar escenas y jefes) se guarda por vídeo: cambiar una opción no lo repite.
+        self._memo: Dict[Tuple[Path, Optional[Path]], _Analysis] = {}
+
+    def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
+               chapters: Sequence[int] = (), deaths: Sequence[int] = (),
+               menus: Sequence[Range] = ()) -> Optional[List[MontagePiece]]:
+        analysis = self._analysis(video, output_dir)
+        if analysis is None:
+            return None
+        options = options.normalized()
+        scores, dead = analysis.scores(), [*analysis.dead_runs(), *menus]   # los menús, como pantallas muertas
+        if options.kind in (MontageKind.SUMMARY, MontageKind.DEATHS):   # carteles y reintentos contra jefes
+            deaths = all_deaths(deaths, analysis.boss_deaths(self._d))
+        if options.kind is MontageKind.DEATHS:
+            return deaths_short(deaths, len(scores), analysis.dead) if len(deaths) >= MIN_DEATHS_SHORT else []
+        if output_dir is not None:      # lo que tú celebras («ostras», «backflip») también cuenta
+            scores = with_reactions(scores, self._exclaimed(analysis, output_dir, video))
+        if options.kind is MontageKind.SUMMARY and len(chapters) >= 2:   # con capítulos: por actos
+            featured = [part for s in (self._shorts(output_dir, video) if output_dir else [])
+                        if s.kind in FEATURED_KINDS for part in (s.parts or ((s.start, s.end),))]
+            acts = scripted_summary(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
+                                    analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
+                                    dead, chapters, [b < DARK_LEVEL for b in analysis.signals.brightness], featured)
+            return with_outro(_with_deaths(acts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
+        if options.kind is MontageKind.SUMMARY:       # el vídeo entero: aquí sí entra lo de los Shorts
+            cuts = summary_cuts(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
+                                analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
+                                dead, options.max_cut, [b < DARK_LEVEL for b in analysis.signals.brightness])
+            return with_outro(_with_deaths(cuts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
+        used: List[Range] = []
+        if output_dir is not None:      # siempre: los montajes son para lo que NO va en Shorts
+            used = [(a, max(b, a + 1)) for s in self._shorts(output_dir, video)   # cada tramo: el Short de
+                    for a, b in (s.parts or ((s.start, s.end),))]                  # muertes va de 3:00 a 78:00
+        if options.kind is MontageKind.STORY:
+            scenes = [(start, end, kind) for scene_start, scene_end, kind in analysis.scenes
+                      if options.include_dialogue or kind != "dialogo"
+                      for start, end in subtract([(scene_start, scene_end)], used)]
+            return story_cuts(scores, scenes)
+        blocked = [*analysis.bosses, *((s[0], s[1]) for s in analysis.scenes), *used, *dead]
+        plays = fight_cuts(scores, analysis.fight_zones(self._scoring), blocked, options.reel_minutes * 60,
+                           options.max_cut)
+        free_cine = [(start, end, kind) for scene_start, scene_end, kind in analysis.scenes
+                     for start, end in subtract([(scene_start, scene_end)], used)]
+        return intro_shots(scores, free_cine) + plays if plays else []
+
+    def _outro(self, analysis: "_Analysis", output_dir: Optional[Path], video: Path,
+               blocked: Sequence[Range]) -> List[MontagePiece]:
+        """Tu despedida al final del vídeo (de la transcripción; si no hay, los últimos 10 s)."""
+        words = [(w.start, w.text) for w in saved_words(output_dir, video)] if output_dir else []
+        return outro_piece(words, len(analysis.scores()), blocked,
+                           [b < DARK_LEVEL for b in analysis.signals.brightness])
+
+    def _exclaimed(self, analysis: "_Analysis", output_dir: Path, video: Path) -> List[bool]:
+        """Tus exclamaciones (de la transcripción que guardó el motor; ninguna si no hay)."""
+        if analysis.exclaimed is None:
+            s = self._scoring
+            analysis.exclaimed = exclamation_seconds(saved_words(output_dir, video), s.reaction_words,
+                                                     analysis.signals.duration, s.exclamation_max_words,
+                                                     s.exclamation_pause)
+        return analysis.exclaimed
+
+    def _analysis(self, video: Path, output_dir: Optional[Path]) -> Optional["_Analysis"]:
+        found = self._find(video, output_dir)
+        if found is None:
+            return None
+        signals = found[0]
+        key = (video, output_dir)
+        cached = self._memo.get(key)
+        if cached is None or cached.signals != signals:   # otro análisis (p. ej. repetido)
+            cached = _Analysis.build(signals, self._d)
+            self._memo = {key: cached}     # solo el vídeo actual: no crece
+        return cached
+
+
+class _Analysis:
+    """Lo que el montaje necesita de las señales, calculado una vez por vídeo."""
+
+    def __init__(self, signals: VideoSignals, bosses: List[Range],
+                 scenes: List[Tuple[int, int, str]], dead: Sequence[bool],
+                 fights: Sequence[Interval] = ()) -> None:
+        self.signals = signals
+        self.bosses = bosses
+        self._fights = list(fights)
+        self._boss_fights: Optional[List[BossFight]] = None
+        self.scenes = scenes
+        self.dead = dead
+        self._scores: Optional[List[float]] = None
+        self.exclaimed: Optional[List[bool]] = None
+        self._boss_deaths: Optional[List[int]] = None
+        self._dead_runs: Optional[List[Range]] = None
+        self._zones: Optional[List[Tuple[int, int, float]]] = None
+
+    def boss_deaths(self, detection: DetectionSettings) -> List[int]:
+        """Dónde mueres contra un jefe (la barra se va y la pantalla se pone en negro): las
+        muertes que no tienen cartel (NTE 1: tres en el 4.º jefe)."""
+        if self._boss_deaths is None:
+            labels = chapter_labels(self.signals, detection)
+            self._boss_deaths = [d for a in boss_attempts(self.signals, labels, detection).values() for d in a.deaths]
+        return self._boss_deaths
+
+    def scores(self) -> List[float]:
+        """Por segundo: cuánto destaca (pico de volumen + cambio de imagen). Una vez por vídeo."""
+        if self._scores is None:
+            self._scores = moment_scores(self.signals.loudness_db, self.signals.scene)
+        return self._scores
+
+    def fight_zones(self, base: ScoringSettings) -> List[Tuple[int, int, float]]:
+        """Tramos de pelea (los de los Shorts de acción, en ventanas cortas). Una vez por vídeo."""
+        if self._zones is None:
+            s = self.signals
+            scorer = ActionScorer(fight_scoring(base, FIGHT_ZONE_SECONDS))
+            self._zones = [(c.start, c.end, c.score)
+                           for c in scorer.score_windows(s.loudness_db, getattr(self, "lit", s.scene),
+                                                         self.dead, s.cuts)]
+        return self._zones
+
+    def boss_fights(self, detection: DetectionSettings, scoring: ScoringSettings) -> List[BossFight]:
+        """Los combates como los ven los Shorts de jefe: trozos de pelea y fin del golpe de
+        gracia (`BossClipBuilder`, el mismo código que los Shorts). Una vez por vídeo."""
+        if self._boss_fights is None:
+            builder = BossClipBuilder(detection, scoring.clip_duration)
+            active = EventDetector.boss_active(self.signals)
+            found = []
+            for fight in self._fights:
+                runs = builder.fight_runs(fight, active, self.signals)
+                if runs:
+                    found.append(BossFight(tuple(runs), builder.finisher_end(runs[-1][1], self.signals)))
+            self._boss_fights = found
+        return self._boss_fights
+
+    def dead_runs(self) -> List[Range]:
+        if self._dead_runs is None:
+            self._dead_runs = dead_ranges(self.dead)
+        return self._dead_runs
+
+    @classmethod
+    def build(cls, signals: VideoSignals, settings: DetectionSettings) -> "_Analysis":
+        detector = EventDetector(settings)
+        fights = detector.boss_fights(signals) if signals.boss_bar else []
+        bosses = [(f.start, f.end) for f in fights]
+        scenes: List[Tuple[int, int, str]] = []
+        if signals.letterbox:
+            dialogue = detector.dialogue_seconds(signals)
+            for interval in detector.cinematics(signals):
+                for is_dialogue, part in split_by_flag(interval, dialogue, settings.cinematic_min_duration):
+                    scenes.append((part.start, part.end, "dialogo" if is_dialogue else "cine"))
+        analysis = cls(signals, bosses, scenes, DeadTime(settings).seconds(signals), fights)
+        analysis.lit = lit_change(signals.scene, signals.brightness, settings.dark_reference)
+        return analysis
+
+def fight_scoring(base: ScoringSettings, seconds: int) -> ScoringSettings:
+    """Las reglas de la acción de los Shorts, pero para tramos de `seconds`: los topes de
+    segundos muertos y de cortes de plano se reparten en proporción (están pensados para 30 s)."""
+    ratio = seconds / base.clip_duration
+    return replace(base, clip_duration=seconds,
+                   action_max_dead=max(0, round(base.action_max_dead * ratio)),
+                   action_max_cuts=max(1, round(base.action_max_cuts * ratio)))
+
+
+def _with_deaths(pieces: List[MontagePiece], deaths: List[MontagePiece]) -> List[MontagePiece]:
+    """Cada muerte o fallo en su sitio, dentro de su acto (Rezi, 19 dic: «cinemática, intento,
+    fallo, intento, fallo…»). Un momento de relleno que la pisa se cambia por ella; si ya sale
+    en un Short o en una escena, no se repite."""
+    kept_kinds = ("cine", "dialogo", "intro", "short")
+    shown = [(p.start, p.end) for p in pieces if p.kind in kept_kinds]
+    setbacks = [d for d in deaths if not any(d.start < b and a < d.end for a, b in shown)]
+    taken = [(d.start, d.end) for d in setbacks]
+    kept = [p for p in pieces if p.kind in kept_kinds or not any(p.start < b and a < p.end for a, b in taken)]
+    return sorted(kept + setbacks, key=lambda p: p.start)

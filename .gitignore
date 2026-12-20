@@ -1,0 +1,50 @@
+# --- Nunca al control de versiones: credenciales de Google y permisos de YouTube ---
+# (La app los guarda fuera de esta carpeta, en %APPDATA%\ShortsGenerator\youtube\;
+#  estas reglas son por si alguno acaba aquí por error.)
+client_secret*.json
+cliente_oauth.json
+permiso.json
+token*.json
+credentials*.json
+*.pem
+*.key
+.env
+.env.*
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Builds de PyInstaller (construir_app.bat) ---
+build/
+dist/
+
+# --- Salidas y cachés de análisis (viven fuera, pero por si acaso) ---
+.cache/
+.miniaturas/
+shorts_salida*/
+salida*/
+informe_shorts.csv
+*.log
+
+# --- Vídeos, audio y capturas sueltas (nunca al repo) ---
+*.mp4
+*.mkv
+*.mov
+*.wav
+*.raw
+*.png
+*.jpg
+!src/**/resources/**/*.png
+!src/**/resources/**/*.jpg
+
+# --- Editor / sistema ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

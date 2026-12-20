@@ -1,0 +1,163 @@
+"""Puntuación de tramos de acción (volumen + intensidad sostenida + cambio de imagen).
+
+Lógica pura, testeable. Favorece la acción SOSTENIDA frente a picos aislados.
+"""
+from __future__ import annotations
+
+from bisect import bisect_left
+from dataclasses import replace
+from typing import List, Sequence
+
+import numpy as np
+
+from ..config import ScoringSettings
+from .models import Clip, ClipKind
+
+
+class ActionScorer:
+    def __init__(self, settings: ScoringSettings) -> None:
+        self._s = settings
+
+    def best(self, loudness_db: Sequence[float], scene: Sequence[float],
+             count: int, taken: Sequence[Clip] = (), dead: Sequence[bool] = (),
+             cuts: Sequence[float] = (), voice: Sequence[float] = (),
+             exclaimed: Sequence[bool] = (), extra: int = 0) -> List[Clip]:
+        """Los `count` mejores tramos que no se solapen entre sí ni con `taken`.
+
+        `dead` marca los segundos muertos (menús, avisos, cargas): un tramo con más de
+        `action_max_dead` no vale. `cuts` son los cortes de plano: jugando, la cámara es un
+        plano continuo; un tramo con más de `action_max_cuts` está montado (cinemática).
+        Tampoco vale un tramo con un rato parado: más de `action_max_calm` s seguidos con
+        la imagen casi quieta (`scene` < `action_calm_scene`), el personaje sin hacer nada.
+        `voice` (vídeo comentado): suma si reaccionas en el tramo (`reaction_seconds`), y
+        `exclaimed` si dices una de tus palabras de reacción. Después de los `count` mejores,
+        hasta `extra` más (los siguientes mejores).
+        """
+        chosen: List[Clip] = []
+        windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed),
+                         key=lambda c: c.score, reverse=True)
+        top = windows[0].score if windows else 0.0
+        for clip in windows:
+            if len(chosen) >= count + max(extra, 0):
+                break
+            if len(chosen) >= count and not self._worth_extra(clip, top, exclaimed):
+                continue
+            if not any(clip.overlaps(other, self._s.min_gap) for other in (*taken, *chosen)):
+                chosen.append(clip)
+        return chosen
+
+    def _worth_extra(self, clip: Clip, top: float, exclaimed: Sequence[bool]) -> bool:
+        """Un Short de más (para llenar en un vídeo comentado) tiene que destacar de verdad:
+        cerca del mejor, o con varias exclamaciones tuyas. Rezi (19 dic, gta3 9): los de relleno
+        flojos «no aportan nada» (esperar a que te atropellen, un choque suelto); el backflip,
+        con «ostras» y «backflip», sí."""
+        said = sum(1 for i in range(clip.start, min(clip.end, len(exclaimed))) if exclaimed[i])
+        return clip.score >= self._s.extra_min_share * top or said >= self._s.words_full
+
+    def score_windows(self, loudness_db: Sequence[float], scene: Sequence[float],
+                      dead: Sequence[bool] = (), cuts: Sequence[float] = (),
+                      voice: Sequence[float] = (), exclaimed: Sequence[bool] = ()) -> List[Clip]:
+        total, window = len(loudness_db), self._s.clip_duration
+        if total < window:
+            return []
+        first = min(self._s.skip_start, total - window)
+        last = max(total - self._s.skip_end - window, first)
+
+        percentiles = percentile_ranks(loudness_db)
+        intense = [1.0 if p >= self._s.intense_percentile else 0.0 for p in percentiles]
+        measured = min(len(scene), total)  # sin señal de imagen no se sabe si está parado
+        scene = list(scene)[:total] + [0.0] * max(total - len(scene), 0)
+
+        dead_flags = [1.0 if i < len(dead) and dead[i] else 0.0 for i in range(total)]
+        cut_counts = list(cuts)[:total] + [0.0] * max(total - len(cuts), 0)
+        calm_ends = _long_run_ends([i < measured and v < self._s.action_calm_scene for i, v in enumerate(scene)],
+                                   self._s.action_max_calm + 1)
+
+        reactions = [1.0 if r else 0.0 for r in reaction_seconds(voice, self._s)][:total]
+        reactions += [0.0] * (total - len(reactions))
+        exclamations = [1.0 if e else 0.0 for e in exclaimed][:total]
+        exclamations += [0.0] * (total - len(exclamations))
+        loud_sum, intense_sum, scene_sum, dead_sum, cut_sum, calm_sum, reaction_sum, said_sum = map(
+            _prefix_sums, (percentiles, intense, scene, dead_flags, cut_counts, calm_ends, reactions, exclamations))
+        calm_run = self._s.action_max_calm  # una racha que acaba en i empezó en i - calm_run
+        raw = [(start,
+                (loud_sum[start + window] - loud_sum[start]) / window,
+                (intense_sum[start + window] - intense_sum[start]) / window,
+                scene_sum[start + window] - scene_sum[start],
+                reaction_sum[start + window] - reaction_sum[start],
+                said_sum[start + window] - said_sum[start])
+               for start in range(first, last + 1)
+               if dead_sum[start + window] - dead_sum[start] <= self._s.action_max_dead
+               and cut_sum[start + window] - cut_sum[start] <= self._s.action_max_cuts
+               and calm_sum[start + window] - calm_sum[min(start + calm_run, start + window)] == 0]
+
+        max_scene = max((r[3] for r in raw), default=0.0) or 1.0
+        return [
+            Clip(ClipKind.ACTION, start, start + window, round(
+                self._s.weight_loudness * loud
+                + self._s.weight_sustained * sustained
+                + self._s.weight_scenes * (scene_total / max_scene)
+                + self._s.weight_reaction * min(1.0, reacted / max(self._s.reaction_full, 1))
+                + self._s.weight_words * min(1.0, said / max(self._s.words_full, 1)), 4))
+            for start, loud, sustained, scene_total, reacted, said in raw
+        ]
+
+
+SPEAKING_DB = -50.0     # la voz suena (igual que `analysis.audio.SOUND_DB`)
+
+
+def reaction_seconds(voice: Sequence[float], settings: ScoringSettings) -> List[bool]:
+    """Segundos en que la voz sube `reaction_db` sobre cómo hablas ese rato (mediana de los
+    segundos con voz a ±`reaction_window`): gritos y sorpresas, no hablar alto en general."""
+    if not voice:
+        return []
+    db = np.asarray(voice, dtype=float)
+    speaking = db > SPEAKING_DB
+    half = settings.reaction_window
+    flags = []
+    for i, value in enumerate(db):
+        if not speaking[i]:
+            flags.append(False)
+            continue
+        around = db[max(0, i - half):i + half + 1]
+        around = around[around > SPEAKING_DB]
+        flags.append(bool(value >= np.median(around) + settings.reaction_db))
+    return flags
+
+
+def avoid_cutting_speech(clip: Clip, voice: Sequence[float], snap: int, total: int) -> Clip:
+    """Mueve los bordes del clip (hasta `snap` s, hacia fuera) al primer silencio de la voz:
+    un Short comentado que empieza o acaba a media frase suena cortado."""
+    if not voice or snap <= 0:
+        return clip
+    def silent(second: int) -> bool:
+        return not (0 <= second < len(voice)) or voice[second] <= SPEAKING_DB
+    start = next((s for s in range(clip.start, clip.start - snap - 1, -1) if s >= 0 and silent(s)), clip.start)
+    # el clip acaba en `end` (excluido): el último segundo que suena es end - 1
+    end = next((e for e in range(clip.end, min(clip.end + snap, total) + 1) if silent(e - 1) or silent(e)), clip.end)
+    return replace(clip, start=start, end=end)
+
+
+def _long_run_ends(flags: Sequence[bool], length: int) -> List[float]:
+    """1.0 en cada segundo que cierra una racha de al menos `length` segundos marcados."""
+    ends, run = [], 0
+    for flag in flags:
+        run = run + 1 if flag else 0
+        ends.append(1.0 if run >= length else 0.0)
+    return ends
+
+
+def _prefix_sums(values: Sequence[float]) -> List[float]:
+    sums = [0.0]
+    for v in values:
+        sums.append(sums[-1] + v)
+    return sums
+
+
+def percentile_ranks(values: Sequence[float]) -> List[float]:
+    """Percentil (0-1) de cada valor dentro del propio vídeo: independiente del volumen general."""
+    if not values:
+        return []
+    ordered = sorted(values)
+    n = len(ordered)
+    return [bisect_left(ordered, v) / max(n - 1, 1) for v in values]

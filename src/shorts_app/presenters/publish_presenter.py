@@ -1,0 +1,823 @@
+"""Lógica de la pestaña Publicar, sin Qt.
+
+Junta lo que ya hace la app (el vídeo largo, sus capítulos y los Shorts de la salida) en un
+plan de subida: qué se sube, con qué título y qué día. El calendario sigue desde el último
+Short programado en el canal (varios Shorts al día, cuántos lo elige el usuario). La subida la hace otro
+proceso (`shorts_app.uploader`), igual que el motor: la ventana nunca se congela y se puede
+cancelar; lo ya subido queda apuntado y no se repite.
+"""
+from __future__ import annotations
+
+import re
+
+from dataclasses import replace
+from datetime import date, datetime
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+from ..domain.chapters import VideoChapters, format_timestamp
+from ..domain.long_thumbnail import ThumbnailPlan, plan_thumbnail, thumbnail_file_name
+from ..domain.speakers import SPEAKER_KINDS
+from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
+                                 ShortCandidate, UploadItem, UploadKind, build_plan, earliest_day, first_free_day,
+                                 format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, move, next_long_title, ordered_shorts, parse_video_id, plan_problems,
+                                 propose_short_titles, repeated_moments, short_boss, youtube_url)
+from ..services.contracts import (BackgroundTasks, LongThumbnailMaker, SummaryThumbnailMaker, PreferencesStore, PublishDraftStore, PublishError, ShortsRunner, SystemShell,
+                                  SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
+from ..services.upload_progress import UploadProgressParser
+from ..domain.plan_overview import PlanContext, describe_plan
+from .summary_cover import SummaryCover
+from .job_monitor import JobMonitor
+from .views import AccountState, PublishRow, PublishSettings, PublishView
+
+MONTAGE_LABEL = "Montaje"
+KIND_LABELS = {"jefe": "Jefe", "cine": "Cinemática", "dialogo": "Conversación", "accion": "Acción", "pin": "Pin", "fails": "Fails"}
+LONG_LABEL = "Vídeo completo"
+NO_VIDEO = "Elige un vídeo (no una carpeta) en la columna de la izquierda."
+NO_SHORTS = "No hay Shorts de este vídeo en la carpeta de salida: genéralos o recorta pines antes."
+READING_SPEAKERS = "Leyendo en el vídeo quién habla en los Shorts de conversación y cinemática…"
+NEED_CREDENTIALS = ("Falta el archivo de credenciales de Google Cloud. Sigue la guía (icono ?) y "
+                    "elígelo con «Elegir archivo…».")
+
+PREFS_SECTION = "publicar"
+LAST_TITLE = "ultimo_titulo"
+SHORTS_PER_DAY = "shorts_al_dia"
+SUMMARY_KIND = "resumen"        # el montaje que lleva la miniatura de la serie con «RESUMEN #N»
+
+ShortsReader = Callable[[Path, Path], List[ShortCandidate]]          # (salida, vídeo) → Shorts
+MontagesReader = Callable[[Path, Path], List[MontageCandidate]]      # (salida, vídeo) → montajes hechos
+ChaptersSource = Callable[[], Optional[VideoChapters]]               # capítulos que se ven ahora
+
+
+class PublishPresenter:
+    def __init__(self, view: PublishView, account: YouTubeAccount, tasks: BackgroundTasks,
+                 drafts: PublishDraftStore, registry: UploadRegistry, runner: ShortsRunner,
+                 jobs: UploadJobFactory, shorts_reader: ShortsReader, chapters: ChaptersSource,
+                 schedule: Schedule, clock: Callable[[], datetime], shell: SystemShell,
+                 thumbnails: ThumbnailProvider, speakers: Optional[SpeakerReader] = None,
+                 editor: Optional[Callable[[Path], None]] = None,
+                 covers: Optional[LongThumbnailMaker] = None,
+                 preferences: Optional[PreferencesStore] = None,
+                 montages_reader: Optional[MontagesReader] = None,
+                 summary_covers: Optional[SummaryThumbnailMaker] = None) -> None:
+        self._view = view
+        self._account = account
+        self._tasks = tasks
+        self._drafts = drafts
+        self._registry = registry
+        self._jobs = jobs
+        self._read_shorts = shorts_reader
+        self._chapters = chapters
+        self._prefs = preferences                       # último título usado y Shorts al día (de todo el canal)
+        self._schedule = schedule.with_per_day(self._saved_per_day(schedule.per_day))
+        self._now = clock
+        self._shell = shell
+        self._thumbnails = thumbnails
+        self._editor = editor                           # abre el editor de Shorts con un archivo
+        self._covers = covers                           # hace la miniatura del vídeo largo
+        self._summary_cover = (SummaryCover(tasks, account, summary_covers, self._show)   # la del resumen
+                               if summary_covers else None)
+        self._read_montages = montages_reader or (lambda _output, _video: [])
+        self._montages: List[MontageCandidate] = []
+        self._cover: Optional[Path] = None              # la miniatura hecha para el vídeo de ahora
+        self._cover_key: Optional[tuple] = None         # de qué (vídeo, salida, momento y texto) es
+        self._cover_busy = False
+        self._cover_note = ""
+        self._thumbs: Dict[Path, Optional[Path]] = {}   # Short → su fotograma (None = aún no / no se pudo)
+        self._speaker_reader = speakers if speakers is not None and speakers.available else None
+        self._speakers: Dict[Path, List[str]] = {}     # Short → quién habla (por ruta: otras salidas
+                                                         # tienen Shorts con el mismo nombre)
+        self._shown = False                             # hasta abrir la pestaña no se lee nada
+        self._speakers_asked: Set[Path] = set()         # Shorts ya pedidos (leídos o leyéndose)
+        self._reading_speakers = False
+        self._job = JobMonitor(runner, view, self._on_upload_finished, UploadProgressParser)
+        self._video: Optional[Path] = None
+        self._output: Optional[Path] = None
+        self._draft = PublishDraft()
+        self._shorts: List[ShortCandidate] = []
+        self._channel: str = ""                    # nombre del canal conectado ("" = no conectado)
+        self._channel_day: Optional[date] = None   # primer día libre según el canal
+        self._existing: Optional[ExistingVideo] = None   # vídeo completo ya subido a mano (leído del canal)
+        self._previous: Optional[ExistingVideo] = None   # capítulo anterior de la serie (su lista y etiquetas)
+        self._previous_for = ""                          # título con el que se buscó
+        self._previous_note = ""
+        self._previous_busy = False
+        self._existing_busy = False
+        self._existing_status = ""
+        self._finished_listeners: List[Callable[[bool], None]] = []
+        self._plan_listeners: List[Callable[[List[str]], None]] = []
+
+    def add_plan_listener(self, listener: Callable[[List[str]], None]) -> None:
+        """`listener(frases)` con lo que haría «Subir todo» cada vez que cambia (pantalla de inicio)."""
+        self._plan_listeners.append(listener)
+
+    def add_finished_listener(self, listener: Callable[[bool], None]) -> None:
+        """`listener(bien)` al terminar una subida."""
+        self._finished_listeners.append(listener)
+
+    # --- ciclo de vida (ver CloseGuard) ------------------------------------------------------
+    def start(self) -> None:
+        self._view.set_running(False)
+        if not self._account.has_client_secret():
+            self._view.show_account(AccountState.NO_CREDENTIALS, NEED_CREDENTIALS)
+        elif self._account.is_authorized():
+            self._view.show_account(AccountState.WORKING, "Comprobando el canal…")
+            self._tasks.run(self._account.channel_name, self._on_connected)
+        else:
+            self._view.show_account(AccountState.DISCONNECTED, "Sin conectar. Pulsa «Conectar con YouTube».")
+        self._show()
+
+    def is_busy(self) -> bool:
+        return self._job.is_running()
+
+    def cancel(self) -> None:
+        self._job.cancel()
+
+    def save_preferences(self) -> None:
+        self._save_draft()
+
+    # --- contexto ----------------------------------------------------------------------------
+    def on_context_changed(self, video: Optional[Path], output_dir: Path) -> None:
+        if video != self._video:
+            self._save_draft()
+            self._draft = self._drafts.load(video) if video else PublishDraft()
+            if video and not self._draft.long_title:
+                self._draft = replace(self._draft, long_title=next_long_title(self._last_title(), video.stem))
+            self._existing, self._existing_status, self._existing_busy = None, "", False
+            self._video, self._output = video, output_dir
+            self._fetch_existing()
+            self._fetch_previous()
+        self._video, self._output = video, output_dir
+        self.refresh()
+
+    def on_shown(self) -> None:
+        """Se abrió la pestaña: a partir de ahora se lee quién habla (OCR, lento) cuando haga falta."""
+        self._shown = True
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Vuelve a leer los Shorts de la salida y los capítulos."""
+        self._shorts = self._read_shorts(self._output, self._video) if self._video and self._output else []
+        self._montages = self._read_montages(self._output, self._video) if self._video and self._output else []
+        for montage in self._montages:
+            if montage.file not in self._thumbs:
+                self._thumbs[montage.file] = None
+                self._thumbnails.request(montage.file, MONTAGE_FRAME_SECOND, self._on_thumbnail)
+        for short in self._shorts:
+            if short.file not in self._thumbs:
+                self._thumbs[short.file] = None
+                self._thumbnails.request(short.file, thumbnail_second(short), self._on_thumbnail)
+        self._read_speakers()
+        self._make_cover()
+        self._show()
+        if self._channel:
+            self._check_still_uploaded()
+
+    def on_edit(self, key: str) -> None:
+        """Editar el inicio y el fin de un Short de la lista (si aún no se ha subido)."""
+        short = next((s for s in self._shorts if s.file.name == key), None)
+        if short is None or self._editor is None:
+            return
+        if short.file in self._uploaded():
+            self._view.show_error("Este Short ya está subido: editarlo aquí no cambiaría el de YouTube.")
+            return
+        self._editor(short.file)
+
+    def on_short_changed(self, file: Path) -> None:
+        """Un Short se volvió a cortar (editor): su miniatura, su momento y quién habla son otros."""
+        self._thumbs.pop(file, None)
+        self._speakers.pop(file, None)
+        self._speakers_asked.discard(file)
+        self.refresh()
+
+    # --- miniatura del vídeo largo (automática) ----------------------------------------------
+    def on_set_thumbnail_toggled(self, enabled: bool) -> None:
+        self._change(set_thumbnail=enabled)
+
+    def on_open_thumbnail(self) -> None:
+        if self._cover and self._cover.is_file():
+            self._shell.open_path(self._cover)
+
+    def _make_cover(self) -> None:
+        """Hace (en segundo plano) la miniatura que toca; solo si cambió el momento o el texto
+        (p. ej. se escribió el nombre del jefe). Una a la vez: al terminar se mira si hace falta otra."""
+        if (self._covers is None or self._video is None or self._output is None or self._cover_busy
+                or not self._shown):     # hasta abrir Publicar no se escribe nada en la salida
+            return
+        plan = plan_thumbnail(self._shorts, self._chapter_list().chapters)
+        key = (self._video, self._output, plan)
+        if key == self._cover_key:
+            return
+        self._cover_key = key
+        if plan is None:
+            self._cover, self._cover_note = None, ""
+            return
+        self._cover_busy = True
+        self._cover_note = "Haciendo la miniatura…"
+        video, destination = self._video, self._output / thumbnail_file_name(self._video.stem)
+        covers = self._covers
+        self._tasks.run(lambda: covers.make(video, plan, destination), lambda image, error: self._on_cover(key, image, error))
+
+    def _on_cover(self, key: tuple, image: Optional[Path], error: str) -> None:
+        self._cover_busy = False
+        if key == self._cover_key:
+            self._cover = image
+            reason = re.sub(r"^\w+Error: ", "", error)    # sin el nombre técnico del error
+            self._cover_note = (_cover_note(key[2]) if image else f"No se pudo hacer la miniatura: {reason}")
+        self._make_cover()            # el vídeo o los nombres pudieron cambiar mientras tanto
+        self._show()
+
+    def on_preview(self, key: str) -> None:
+        """Ver el Short (o el vídeo completo) con el reproductor del sistema."""
+        files = {s.file.name: s.file for s in self._shorts}
+        files.update({m.file.name: m.file for m in self._montages})
+        if self._video:
+            files.setdefault(self._video.name, self._video)
+        file = files.get(key)
+        if file and file.is_file():
+            self._shell.open_path(file)
+
+    # --- quién habla (lector de texto, en segundo plano y guardado en disco) ------------------
+    def _read_speakers(self) -> None:
+        """Una sola tarea de fondo para todos los Shorts de conversación/cinemática que falten."""
+        if self._speaker_reader is None or self._reading_speakers or self._video is None or not self._shown:
+            return
+        pending = [s for s in self._shorts if s.kind in SPEAKER_KINDS and s.file not in self._speakers_asked]
+        if not pending:
+            return
+        self._speakers_asked.update(s.file for s in pending)
+        self._reading_speakers = True
+        video, reader = self._video, self._speaker_reader
+        self._tasks.run(lambda: {s.file: reader.read(video, s.start, s.end) for s in pending},
+                        self._on_speakers)
+
+    def _on_speakers(self, found: Optional[Dict[Path, List[str]]], error: str) -> None:
+        self._reading_speakers = False
+        self._speakers.update({file: names for file, names in (found or {}).items() if names})
+        self._read_speakers()      # por si llegaron Shorts nuevos mientras tanto
+        self._show()
+
+    def _on_thumbnail(self, video: Path, image: Optional[Path]) -> None:
+        if video in self._thumbs and image is not None:
+            self._thumbs[video] = image
+            self._show()
+
+    # --- canal -------------------------------------------------------------------------------
+    def on_client_secret_chosen(self, path: Path) -> None:
+        try:
+            self._account.install_client_secret(path)
+        except (PublishError, OSError) as exc:
+            self._view.show_error(str(exc))
+            return
+        self._view.show_account(AccountState.DISCONNECTED, "Credenciales listas. Pulsa «Conectar con YouTube».")
+
+    def on_connect(self) -> None:
+        if not self._account.has_client_secret():
+            self._view.show_error(NEED_CREDENTIALS)
+            return
+        self._view.show_account(AccountState.WORKING, "Da permiso en el navegador que se ha abierto…")
+        self._tasks.run(self._account.connect, self._on_connected)
+
+    def on_disconnect(self) -> None:
+        if self.is_busy() or not self._view.confirm("¿Desconectar el canal de YouTube en este PC?"):
+            return
+        self._channel, self._channel_day = "", None
+        self._view.show_account(AccountState.WORKING, "Retirando el permiso…")
+        self._tasks.run(self._account.disconnect, self._on_disconnected)
+
+    def _on_disconnected(self, _result: object, error: str) -> None:
+        text = "Sin conectar. Pulsa «Conectar con YouTube»." if not error else f"Desconectado en este PC ({error})."
+        self._view.show_account(AccountState.DISCONNECTED, text)
+        self._show()
+
+    def on_read_calendar(self) -> None:
+        """Mira en el canal cuál es el último Short programado."""
+        if not self._channel:
+            self._view.show_error("Conecta antes el canal de YouTube.")
+            return
+        self._view.show_calendar_note("Mirando el calendario del canal…")
+        self._tasks.run(self._account.scheduled_videos, self._on_scheduled)
+
+    # --- opciones ----------------------------------------------------------------------------
+    def on_long_title_changed(self, title: str) -> None:
+        self._remember_title(title)
+        self._change(long_title=title)
+        self._fetch_previous()
+
+    def on_long_source_changed(self, value: str) -> None:
+        try:
+            self._change(long_source=LongSource(value))
+        except ValueError:
+            return
+        self._fetch_existing()
+
+    def on_existing_link_changed(self, text: str) -> None:
+        """El enlace del vídeo completo que ya está en YouTube (subido a mano)."""
+        video_id = parse_video_id(text)
+        if text.strip() and not video_id:
+            self._view.show_error(f"«{text.strip()}» no parece un enlace de YouTube (p. ej. https://youtu.be/…).")
+            self._show()
+            return
+        if video_id != self._draft.existing_long_id:
+            self._existing, self._existing_status, self._existing_busy = None, "", False
+            self._change(existing_long_id=video_id)
+            self._fetch_existing()
+
+    def on_intro_changed(self, text: str) -> None:
+        self._change(intro=text)
+
+    def on_tags_changed(self, text: str) -> None:
+        self._change(tags=text)
+
+    def on_playlist_changed(self, text: str) -> None:
+        self._change(playlist=text.strip())
+
+    def on_per_day_changed(self, value: int) -> None:
+        """Cuántos Shorts al día: es del canal, no de un vídeo (se recuerda para los siguientes)."""
+        per_day = clamp_per_day(value)
+        if per_day == self._schedule.per_day:
+            return
+        self._schedule = self._schedule.with_per_day(per_day)
+        self._save_pref(SHORTS_PER_DAY, per_day)
+        self._show()
+
+    def on_link_toggled(self, enabled: bool) -> None:
+        self._change(link_in_shorts=enabled)
+
+    def on_timing_changed(self, value: str) -> None:
+        try:
+            self._change(timing=LongTiming(value))
+        except ValueError:
+            pass
+
+    def on_first_day_changed(self, day: date) -> None:
+        self._change(first_day=None if day == self._channel_day else day)
+
+    def on_follow_channel(self) -> None:
+        """Vuelve a empezar el día que toca según el canal (olvida el día elegido a mano)."""
+        self._change(first_day=None)
+        self.on_read_calendar()
+
+    # --- tabla -------------------------------------------------------------------------------
+    def on_title_edited(self, key: str, title: str) -> None:
+        if self._video and key == self._video.name:
+            self._remember_title(title)
+            self._change(long_title=title)
+        elif any(s.file.name == key for s in self._shorts):
+            proposed = self._proposed_titles().get(key, "")
+            self._set_draft(self._draft.with_choice(key, title="" if title.strip() == proposed else title))
+        elif montage := self._montage(key):
+            proposed = montage_title(self._draft.long_title, montage.kind)
+            self._set_draft(self._draft.with_choice(key, title="" if title.strip() == proposed else title))
+
+    def on_include_toggled(self, key: str, include: bool) -> None:
+        if self._video and key == self._video.name and self._draft.long_source != LongSource.YOUTUBE:
+            self._change(long_source=LongSource.APP if include else LongSource.NONE)
+        elif any(s.file.name == key for s in self._shorts) or self._montage(key):
+            self._set_draft(self._draft.with_choice(key, include=include))
+
+    def on_move(self, key: str, offset: int) -> None:
+        names = tuple(s.file.name for s in ordered_shorts(self._shorts, self._draft.order))
+        self._change(order=move(names, key, offset))
+
+    # --- el botón único (pantalla de inicio) -------------------------------------------------
+    def existing_link(self) -> str:
+        """El enlace del vídeo completo si ya está en YouTube ("" si lo sube la app)."""
+        if self._draft.long_source != LongSource.YOUTUBE or not self._draft.existing_long_id:
+            return ""
+        return f"https://youtu.be/{self._draft.existing_long_id}"
+
+    def set_existing_link(self, text: str) -> None:
+        """Con enlace: el vídeo completo ya está en YouTube. Sin él: lo sube la app."""
+        if not text.strip():
+            if self._draft.long_source == LongSource.YOUTUBE:
+                self._change(long_source=LongSource.APP)
+            return
+        if self._draft.long_source != LongSource.YOUTUBE:
+            self._change(long_source=LongSource.YOUTUBE)
+        self.on_existing_link_changed(text)
+
+    def preparing(self) -> str:
+        """Qué falta por preparar antes de subir (títulos con nombres, miniaturas, el capítulo
+        anterior…), o "" si ya está todo. Subir antes dejaría títulos o miniaturas a medias."""
+        waiting = [what for what, busy in (
+            ("quién habla en los Shorts", self._reading_speakers),
+            ("la miniatura del vídeo completo", self._cover_busy),
+            ("la miniatura del resumen", bool(self._summary_cover and self._summary_cover.busy)),
+            ("el capítulo anterior", self._previous_busy),
+            ("el vídeo completo en YouTube", self._existing_busy)) if busy]
+        return ("Un momento: aún se está preparando " + ", ".join(waiting) + ".") if waiting else ""
+
+    def upload_without_asking(self) -> Optional[str]:
+        """Sube y programa todo lo que toca sin preguntar (Rezi lo pidió así para el botón
+        único: «al terminar sube todo»). Devuelve por qué no se pudo, o None si arrancó."""
+        if self.is_busy():
+            return "Ya hay una subida en marcha."
+        self.refresh()
+        waiting = self.preparing()      # releer la salida pudo traer Shorts nuevos que preparar
+        if waiting:
+            return waiting
+        items = self._plan()
+        problems = self._blockers(items)
+        if problems:
+            return " ".join(problems)
+        self._start_upload(items)
+        return None
+
+    # --- subir -------------------------------------------------------------------------------
+    def on_upload(self) -> None:
+        if self.is_busy():
+            return
+        items = self._plan()
+        problems = self._blockers(items)
+        if problems:
+            self._view.show_error("\n".join(problems))
+            return
+        if not self._view.confirm(self._summary(items)):
+            return
+        self._start_upload(items)
+
+    def _start_upload(self, items: Sequence[UploadItem]) -> None:
+        self._save_draft()
+        self._remember_title(self._draft.long_title)
+        self._job.start(self._jobs.job_for(items, self._long_video(), self._playlist_target()), self._output or Path.cwd(),
+                        "Conectando con YouTube…")
+
+    def on_cancel(self) -> None:
+        if self.is_busy() and self._view.confirm(
+                "¿Parar la subida? Lo que ya esté subido se queda; el vídeo a medias se empezará de nuevo."):
+            self._job.cancel()
+
+    # --- callbacks ---------------------------------------------------------------------------
+    def _on_connected(self, channel: Optional[str], error: str) -> None:
+        if channel is None:
+            self._channel = ""
+            self._view.show_account(AccountState.DISCONNECTED, f"No se pudo conectar: {error}")
+            self._show()
+            return
+        self._channel = channel
+        self._view.show_account(AccountState.CONNECTED, f"Conectado: {channel}")
+        self.on_read_calendar()
+        self._fetch_existing()
+        self._fetch_previous()
+
+    def _fetch_existing(self) -> None:
+        """Lee del canal el título y la fecha del vídeo completo subido a mano."""
+        video_id = self._draft.existing_long_id
+        if self._draft.long_source != LongSource.YOUTUBE or not video_id or not self._channel:
+            return
+        if self._existing and self._existing.video_id == video_id:
+            return
+        self._existing_status = "Leyendo el vídeo en YouTube…"
+        self._existing_busy = True
+        self._show()
+        self._tasks.run(lambda: self._account.existing_video(video_id),
+                        lambda video, error: self._on_existing(video_id, video, error))
+
+    def _series_title(self) -> str:
+        """El título que dice la serie y el capítulo: el del vídeo completo en YouTube si ya está
+        (lo puso Rezi), si no el que se va a usar al subirlo."""
+        if self._draft.long_source == LongSource.YOUTUBE and self._existing:
+            return self._existing.title.strip()
+        return self._draft.long_title.strip()
+
+    def _fetch_previous(self) -> None:
+        """Busca en el canal el capítulo anterior de la serie («NTE #1» para «NTE #2»): de él
+        salen la lista y las etiquetas si no se escriben (Rezi, 16 dic)."""
+        title = self._series_title()
+        if not self._channel or title == self._previous_for:
+            return
+        self._previous_for, self._previous = title, None
+        found = chapter_number(title)
+        if found is None or found[1] <= 1:      # el primer capítulo: lista y etiquetas las pone Rezi
+            self._previous_note, self._previous_busy = "", False
+            self._show()
+            return
+        self._previous_note = "Buscando el capítulo anterior en el canal…"
+        self._previous_busy = True
+        self._show()
+        self._tasks.run(lambda: self._account.previous_chapter(title),
+                        lambda video, error: self._on_previous(title, video, error))
+
+    def _on_previous(self, title: str, video: Optional[ExistingVideo], error: str) -> None:
+        if title != self._previous_for:
+            return   # el título cambió mientras tanto (sigue ocupado: la búsqueda nueva está en marcha)
+        self._previous_busy = False
+        self._previous = video
+        if error:
+            self._previous_note = f"No se pudo buscar el capítulo anterior: {error}"
+        elif video is None:
+            self._previous_note = (f"No hay un capítulo anterior de «{title}» en el canal: lista y etiquetas, "
+                                   "las de aquí (o súbelo tú con ellas).")
+        else:
+            self._previous_note = f"Lista y etiquetas de «{video.title}», el capítulo anterior."
+        self._show()
+
+    def _on_existing(self, video_id: str, video: Optional[ExistingVideo], error: str) -> None:
+        if video_id != self._draft.existing_long_id:
+            return   # el usuario pegó otro enlace (o cambió de vídeo) mientras tanto: sigue la otra lectura
+        self._existing_busy = False
+        self._existing = video
+        if video is None:
+            self._existing_status = f"No se pudo leer: {error}"
+        else:
+            when = (f"se publica el {format_day(video.publish_at, self._schedule)}" if video.publish_at
+                    else "privado y sin fecha")
+            self._existing_status = f"«{video.title}», {when}."
+        self._fetch_previous()          # la serie y el número salen del título del vídeo de YouTube
+        self._show()
+
+    def _on_scheduled(self, videos: Optional[List[ScheduledVideo]], error: str) -> None:
+        if videos is None:
+            self._view.show_calendar_note(f"No se pudo leer el calendario del canal: {error}")
+            self._show()
+            return
+        self._channel_day = first_free_day(videos, self._now(), self._schedule)
+        shorts = [v.publish_at for v in videos if v.is_short]
+        last = format_day(max(shorts), self._schedule) if shorts else ""
+        self._view.show_calendar_note(
+            (f"Último Short programado en el canal: {last}. " if last else "No hay Shorts programados. ")
+            + f"El primer día libre es el {format_day(self._schedule.at(self._channel_day), self._schedule)}.")
+        self._show()
+        self._check_still_uploaded()      # recién conectado: lo que ya estaba en la lista
+
+    def _check_still_uploaded(self) -> None:
+        """Lo que el registro da por subido de esta salida, ¿sigue en el canal? Si se borró en
+        YouTube Studio, se olvida y se vuelve a subir (NTE, 20 dic: se borraron los vídeos viejos,
+        se rehicieron los Shorts idénticos y solo se subió 1 de 10)."""
+        ids = [i for i in (self._registry_id(f) for f in self._uploaded()) if i]
+        if not ids:
+            return
+        self._tasks.run(lambda: self._account.missing_videos(ids), self._on_missing)
+
+    def _registry_id(self, file: Path) -> str:
+        record = self._registry.get(file)
+        return record.video_id if record else ""
+
+    def _on_missing(self, missing: Optional[List[str]], _error: str) -> None:
+        if missing and self._registry.forget(missing):
+            self._view.show_calendar_note(f"{len(missing)} vídeo(s) del registro ya no están en el canal "
+                                          "(borrados en YouTube): se volverán a subir.")
+            self._show()
+
+    def _on_upload_finished(self, exit_code: int, _output: Path) -> None:
+        self._show()
+        for listener in self._finished_listeners:
+            listener(exit_code == 0)
+        if self._channel:
+            self._tasks.run(self._account.scheduled_videos, self._on_scheduled)   # el calendario cambió
+
+    # --- privados ----------------------------------------------------------------------------
+    def _playlist_target(self) -> PlaylistTarget:
+        long_id = self._existing.video_id if (self._draft.long_source == LongSource.YOUTUBE and self._existing) else ""
+        return PlaylistTarget(self._draft.playlist, long_id, self._previous.video_id if self._previous else "")
+
+    def _change(self, **changes) -> None:
+        self._set_draft(replace(self._draft, **changes))
+
+    def _set_draft(self, draft: PublishDraft) -> None:
+        self._draft = draft
+        self._save_draft()
+        self._show()
+
+    def _save_draft(self) -> None:
+        if self._video:
+            self._drafts.save(self._video, self._draft)
+
+    def _montage(self, key: str) -> Optional[MontageCandidate]:
+        return next((m for m in self._montages if m.file.name == key), None)
+
+    def _last_title(self) -> str:
+        return str(self._prefs.load_section(PREFS_SECTION).get(LAST_TITLE, "")) if self._prefs else ""
+
+    def _remember_title(self, title: str) -> None:
+        """El título que el usuario escribe o con el que sube: de ahí sale el del próximo vídeo."""
+        if title.strip():
+            self._save_pref(LAST_TITLE, title.strip())
+
+    def _saved_per_day(self, default: int) -> int:
+        """Lo elegido la última vez; si nunca se eligió, el del calendario que se le dio."""
+        saved = self._prefs.load_section(PREFS_SECTION).get(SHORTS_PER_DAY) if self._prefs else None
+        return default if saved is None else clamp_per_day(saved)
+
+    def _save_pref(self, key: str, value: object) -> None:
+        if self._prefs:
+            self._prefs.save_section(PREFS_SECTION, {**self._prefs.load_section(PREFS_SECTION), key: value})
+
+    def _long_video(self) -> Optional[Path]:
+        return self._video
+
+    def _manual_day(self) -> Optional[date]:
+        """El primer día elegido a mano, si aún vale (un día ya pasado se ignora)."""
+        day = self._draft.first_day
+        return day if day and day >= earliest_day(self._now(), self._schedule) else None
+
+    def _first_day(self) -> Optional[date]:
+        """El elegido a mano o el primer libre del canal. Este se calculó al leer el calendario:
+        con la app abierta desde ayer sería hoy (horas ya pasadas), así que como pronto, mañana."""
+        if self._manual_day():
+            return self._manual_day()
+        if self._channel_day is None:
+            return None
+        return max(self._channel_day, earliest_day(self._now(), self._schedule))
+
+    def _included_shorts(self) -> List[ShortCandidate]:
+        uploaded = self._uploaded()
+        return [s for s in self._shorts if self._draft.choice(s.file.name).include and s.file not in uploaded]
+
+    def _stale_montages(self) -> Tuple[str, ...]:
+        uploaded = self._uploaded()
+        return tuple(m.kind for m in self._montages if m.stale and m.file not in uploaded)
+
+    def _uploaded(self) -> Dict[Path, str]:
+        files = ([s.file for s in self._shorts] + [m.file for m in self._montages]
+                 + ([self._video] if self._video else []))
+        return {f: record.url for f in files if (record := self._registry.get(f))}
+
+    def _speakers_by_name(self) -> Dict[str, List[str]]:
+        """Quién habla en los Shorts de ESTA salida, por nombre de archivo (como el borrador)."""
+        return {s.file.name: self._speakers[s.file] for s in self._shorts if s.file in self._speakers}
+
+    def _chapter_list(self) -> VideoChapters:
+        return self._chapters() or VideoChapters(0, ())
+
+    def _proposed_titles(self) -> Dict[str, str]:
+        ordered = ordered_shorts(self._shorts, self._draft.order)
+        return propose_short_titles(self._draft.long_title, ordered, self._chapter_list().chapters,
+                                    self._speakers_by_name())
+
+    def _plan(self) -> List[UploadItem]:
+        day = self._first_day()
+        if self._video is None or day is None:
+            return []
+        chapters = self._chapter_list()
+        items = build_plan(self._draft, self._video, chapters.text, self._shorts, chapters.chapters, day,
+                           self._schedule, uploaded=set(self._uploaded()), existing_long=self._existing,
+                           speakers=self._speakers_by_name(), montages=self._montages, previous=self._previous)
+        summary = self._summary_cover.image if self._summary_cover else None
+        long_cover = self._cover if self._draft.set_thumbnail else None
+        return [replace(i, thumbnail=long_cover) if i.kind == UploadKind.LONG and long_cover
+                else replace(i, thumbnail=summary) if i.kind == UploadKind.MONTAGE and i.clip_kind == SUMMARY_KIND and summary
+                else i for i in items]
+
+    def _update_summary_cover(self) -> None:
+        """Resumen: la imagen de la serie (la del vídeo completo en YouTube o, si no, la del
+        capítulo anterior) con «RESUMEN #N»."""
+        if self._summary_cover is None:
+            return
+        source = self._existing if (self._draft.long_source == LongSource.YOUTUBE and self._existing) else self._previous
+        has_summary = any(m.kind == SUMMARY_KIND and not m.stale for m in self._montages)
+        self._summary_cover.update(source.video_id if source and has_summary and self._channel else "",
+                                   source.title if source else "", summary_caption(self._series_title()),
+                                   self._output, self._video)
+
+    def _blockers(self, items: Sequence[UploadItem]) -> List[str]:
+        if self._video is None:
+            return [NO_VIDEO]
+        if not self._channel:
+            return ["Conecta antes el canal de YouTube."]
+        if self._first_day() is None:
+            return ["Aún no se sabe qué día toca: pulsa «Mirar en el canal» o elige el primer día."]
+        if self._draft.long_source == LongSource.YOUTUBE:
+            if not self._draft.existing_long_id:
+                return ["Pega el enlace del vídeo completo que ya está en YouTube."]
+            if self._existing is None:
+                return [self._existing_status or "Falta leer el vídeo completo en YouTube."]
+        if not items:
+            return ["Ya está todo subido (o no hay nada marcado para subir)."]
+        return plan_problems(items, self._now())
+
+    def _plan_context(self) -> PlanContext:
+        existing = self._existing if self._draft.long_source == LongSource.YOUTUBE else None
+        if self._draft.playlist:
+            playlist = f"«{self._draft.playlist}»"
+        elif existing:
+            playlist = "la del vídeo completo" + (f" (o la de «{self._previous.title}»)" if self._previous else "")
+        elif self._previous:
+            playlist = f"la de «{self._previous.title}», el capítulo anterior"
+        else:
+            playlist = ""
+        summary = self._summary_cover.image if self._summary_cover else None
+        return PlanContext(existing.title if existing else "", playlist,
+                           summary_caption(self._series_title()) if summary else "",
+                           shorts_ready=bool(self._shorts),
+                           stale_montages=self._stale_montages(),
+                           repeated=tuple(repeated_moments(self._included_shorts())))
+
+    def _summary(self, items: Sequence[UploadItem]) -> str:
+        lines = [f"Se van a subir {len(items)} vídeos al canal «{self._channel}»:"]
+        long_items = [i for i in items if i.kind == UploadKind.LONG]
+        lines += [f"• {line}" for line in describe_plan(items, self._schedule, self._plan_context())]
+        lines.append("\nQuedan privados y YouTube los publica solo en su fecha.")
+        chapter_problems = self._chapter_list().problems if long_items else []
+        if chapter_problems:
+            lines.append("\nOjo, YouTube no enseñará los capítulos: " + " ".join(chapter_problems))
+        lines.append("\n¿Subir ahora?")
+        return "\n".join(lines)
+
+    def _show(self) -> None:
+        self._update_summary_cover()
+        day = self._first_day()
+        self._view.show_settings(PublishSettings(
+            has_long_video=self._video is not None, long_title=self._draft.long_title,
+            long_source=self._draft.long_source.value,
+            existing_link=youtube_url(self._draft.existing_long_id) if self._draft.existing_long_id else "",
+            existing_status=self._existing_status, intro=self._draft.intro,
+            link_in_shorts=self._draft.link_in_shorts, timing=self._draft.timing.value, first_day=day,
+            follows_channel=self._manual_day() is None, thumbnail=self._cover, thumbnail_note=self._cover_note,
+            set_thumbnail=self._draft.set_thumbnail, tags=self._draft.tags, playlist=self._draft.playlist,
+            shorts_per_day=self._schedule.per_day,
+            series_note="\n".join(n for n in (self._previous_note,
+                                               self._summary_cover.note if self._summary_cover else "") if n)))
+        items = self._plan()                       # una vez por repintado (lee el registro de subidas)
+        self._view.show_rows(self._rows(items))
+        if self._plan_listeners:
+            overview = describe_plan(items, self._schedule, self._plan_context()) if self._video else []
+            for listener in self._plan_listeners:
+                listener(overview)
+        problems = plan_problems(items, self._now()) if items else []
+        if self._video is None:
+            problems = [NO_VIDEO]
+        elif not self._shorts:
+            problems = [NO_SHORTS, *problems]
+        reading = [READING_SPEAKERS] if self._reading_speakers else []
+        self._view.show_problems(problems + self._unnamed_bosses() + reading)
+        ready = bool(items) and not self._blockers(items) and not self.is_busy()
+        label = f"Subir y programar {len(items)} vídeo{'' if len(items) == 1 else 's'}" if items else "Subir y programar"
+        self._view.set_can_upload(ready, label)
+
+    def _unnamed_bosses(self) -> List[str]:
+        """Aviso (no impide subir): Shorts de jefe que saldrían con «Jefe N» en el título."""
+        chapters = self._chapter_list().chapters
+        uploaded = self._uploaded()
+        pending = []
+        for short in self._shorts:
+            choice = self._draft.choice(short.file.name)
+            boss = short_boss(chapters, short) if short.kind == "jefe" else ""
+            if boss and is_unnamed_boss(boss) and choice.include and not choice.title and short.file not in uploaded:
+                pending.append(f"{boss} ({format_timestamp(short.start)})")
+        if not pending:
+            return []
+        return [f"Sin nombre: {', '.join(pending)}. Escríbelo en «Pines y capítulos» (se cambia aquí solo) "
+                "o cambia el título con doble clic."]
+
+    def _rows(self, items: Sequence[UploadItem]) -> List[PublishRow]:
+        if self._video is None:
+            return []
+        uploaded = self._uploaded()
+        planned = {item.file: item for item in items}
+        rows = [replace(self._long_row(planned, uploaded), thumbnail=self._cover)]
+        titles = self._proposed_titles()
+        for short in ordered_shorts(self._shorts, self._draft.order):
+            choice = self._draft.choice(short.file.name)
+            row = self._row(short.file, KIND_LABELS.get(short.kind, short.kind.capitalize()),
+                            choice.title or titles.get(short.file.name, ""), choice.include, planned, uploaded)
+            rows.append(replace(row, moment=format_timestamp(short.start), thumbnail=self._thumbs.get(short.file)))
+        for montage in self._montages:
+            choice = self._draft.choice(montage.file.name)
+            title = choice.title or montage_title(self._draft.long_title, montage.kind)
+            row = self._row(montage.file, MONTAGE_LABEL, title, choice.include, planned, uploaded)
+            if montage.stale and montage.file not in uploaded:
+                row = replace(row, when=STALE_MONTAGE)
+            summary = self._summary_cover.image if self._summary_cover and montage.kind == SUMMARY_KIND else None
+            rows.append(replace(row, thumbnail=summary or self._thumbs.get(montage.file)))
+        return rows
+
+    def _long_row(self, planned: Dict[Path, UploadItem], uploaded: Dict[Path, str]) -> PublishRow:
+        source = self._draft.long_source
+        if source != LongSource.YOUTUBE:
+            return self._row(self._video, LONG_LABEL, self._draft.long_title, source == LongSource.APP,
+                             planned, uploaded, is_long=True)
+        if self._existing is None:
+            when = "Falta el enlace" if not self._draft.existing_long_id else "Leyendo en YouTube…"
+            return PublishRow(self._video.name, LONG_LABEL, "", when, True, "", is_long=True)
+        when = (f"En YouTube · {format_day(self._existing.publish_at, self._schedule)}"
+                if self._existing.publish_at else "En YouTube · sin fecha")
+        return PublishRow(self._video.name, LONG_LABEL, self._existing.title, when, True, self._existing.url,
+                          is_long=True)
+
+    def _row(self, file: Path, kind: str, title: str, include: bool, planned: Dict[Path, UploadItem],
+             uploaded: Dict[Path, str], is_long: bool = False) -> PublishRow:
+        record = self._registry.get(file) if file in uploaded else None
+        if record:
+            when = f"Subido · {format_day(record.publish_at, self._schedule)}"
+            title = record.title or title
+        elif not include:
+            when = "No se sube"
+        elif file in planned:
+            when = format_day(planned[file].publish_at, self._schedule)
+        else:
+            when = "Falta saber el día"
+        return PublishRow(file.name, kind, title, when, include, uploaded.get(file, ""), is_long)
+
+
+STALE_MONTAGE = "No se sube: es de unos Shorts anteriores"
+
+
+def _cover_note(plan: ThumbnailPlan) -> str:
+    moment = format_timestamp(plan.second)
+    if plan.caption:
+        return f"Miniatura: {plan.caption} ({moment}). Sale en la carpeta de salida."
+    return (f"Miniatura sin texto ({moment}): pon el nombre del jefe en «Pines y capítulos» y saldrá "
+            "con él. Sale en la carpeta de salida.")
+

@@ -1,0 +1,17 @@
+# Dependencias de la app de escritorio (además de requirements.txt)
+-r requirements.txt
+PySide6-Essentials>=6.6
+PySide6-Addons>=6.6   # QtMultimedia: el reproductor de la pestaña de pines
+# Pestaña Publicar (subir y programar en YouTube)
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2
+requests              # retirar el permiso al desconectar
+tzdata                # zona horaria de Madrid en Windows (zoneinfo no la trae)
+# Leer el nombre de los jefes en la pantalla (OCR sin conexión, modelos incluidos)
+rapidocr_onnxruntime>=1.3; python_version < "3.13"
+# Vídeos comentados: pasar tu voz a texto para los subtítulos (Whisper, sin conexión).
+# La primera vez descarga el modelo (~1,6 GB). Las nvidia-* son para que vaya en la tarjeta.
+faster-whisper>=1.1
+nvidia-cublas-cu12; sys_platform == "win32"
+nvidia-cudnn-cu12>=9,<10; sys_platform == "win32"
