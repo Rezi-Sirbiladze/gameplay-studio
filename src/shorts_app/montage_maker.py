@@ -173,7 +173,8 @@ def _compose(ffmpeg: FFmpeg, renderer: ClipRenderer, settings: RenderSettings, s
     blacks = find_black_runs(video, destination.parent)
     pad = 1.0 / BLACK_FPS
     sources = [PieceSource(video, piece.start, piece.end - piece.start,
-                           None if blacks is None else tuple(runs_inside(blacks, piece.start, piece.end - piece.start, pad)))
+                           None if blacks is None else tuple(runs_inside(blacks, piece.start, piece.end - piece.start, pad)),
+                           keep=piece.peak - piece.start + 0.5 if piece.start <= piece.peak < piece.end else None)
                for piece in pieces]
     prepare = Prepare(HorizontalLayout(settings).chain())
     print(f"  Montando {len(pieces)} trozos: transiciones, rótulos y color…")

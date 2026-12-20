@@ -1,0 +1,60 @@
+"""Peleas por el sonido: tramos en que el juego suena agudo (choques, golpes) mientras se juega.
+
+Lógica pura. Witcher 1 no tiene barra de jefe ni cinemáticas: las peleas solo se notan en el
+audio (Rezi, 20 dic: «¿están todas las peleas en el resumen?»; con el volumen y el cambio de
+imagen, andar por la ciudad puntuaba más que pelear). Genérico: se compara con lo normal del
+propio vídeo, no con un nivel fijo.
+"""
+from __future__ import annotations
+
+from typing import List, Sequence, Tuple
+
+import numpy as np
+
+from ..config import DetectionSettings
+
+HUD_VIDEO_SHARE = 0.3     # el vídeo «tiene HUD» si se ve en al menos esta parte de los segundos
+
+
+def playing_seconds(dead: Sequence[bool], hud: Sequence[float], settings: DetectionSettings,
+                    total: int) -> List[bool]:
+    """Segundos jugando: ni muertos (menús, cargas, negro) ni, si el vídeo tiene HUD, sin él
+    (pantallas de carga y de diálogo que se mueven)."""
+    alive = np.array([not (i < len(dead) and dead[i]) for i in range(total)])
+    if hud:
+        shown = np.zeros(total)
+        shown[:min(total, len(hud))] = np.asarray(hud[:total], dtype=float)
+        if (shown > settings.fight_hud).mean() >= HUD_VIDEO_SHARE:
+            alive &= shown > settings.fight_hud
+    return alive.tolist()
+
+
+def sharp_fights(sharp: Sequence[float], playing: Sequence[bool],
+                 settings: DetectionSettings) -> List[Tuple[int, int]]:
+    """Las peleas `(desde, hasta)`: la media de agudos (jugando) por encima de
+    `fight_sharp_ratio` × la mediana del vídeo, unidas si están cerca y con bastantes
+    segundos agudos. [] sin señal de agudos (cachés antiguas o vídeo sin audio)."""
+    total = min(len(sharp), len(playing))
+    if total == 0:
+        return []
+    live = np.asarray(playing[:total], dtype=bool)
+    values = np.asarray(sharp[:total], dtype=float)
+    if live.sum() == 0:
+        return []
+    base = float(np.median(values[live]))
+    if base <= 0:
+        return []
+    window = np.ones(max(1, settings.fight_sharp_window))
+    summed = np.convolve(np.where(live, values, 0.0), window, "same")
+    counted = np.convolve(live.astype(float), window, "same")
+    mean = summed / np.maximum(counted, 1e-9)
+    flags = live & (counted >= settings.fight_live_share * len(window)) & (mean > settings.fight_sharp_ratio * base)
+    runs: List[List[int]] = []          # [desde, hasta, segundos agudos]
+    for second in np.flatnonzero(flags):
+        second = int(second)
+        if runs and second - runs[-1][1] <= settings.fight_join:
+            runs[-1][1] = second + 1
+            runs[-1][2] += 1
+        else:
+            runs.append([second, second + 1, 1])
+    return [(a, b) for a, b, count in runs if count >= settings.fight_min_sharp]

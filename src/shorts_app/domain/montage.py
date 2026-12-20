@@ -35,7 +35,7 @@ INDEX_HEADER = "De dónde sale cada trozo:"
 YOUTUBE_MIN_CHAPTER = 10         # s: YouTube no acepta capítulos más cortos
 YOUTUBE_MIN_CHAPTERS = 3         # y necesita al menos 3 para enseñarlos
 
-KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe"}
+KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe", "aviso": "Aviso de misión"}
 
 
 # Icono fijo en los capítulos del montaje para lo que no es de un capítulo del vídeo (Rezi, 20 dic:

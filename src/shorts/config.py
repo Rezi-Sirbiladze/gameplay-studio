@@ -19,6 +19,7 @@ class AnalysisSettings:
     """Parámetros de la fase de análisis (una sola lectura del vídeo)."""
 
     audio_sample_rate: int = 8000          # Hz: suficiente para medir energía.
+    sharp_cutoff_hz: float = 2500.0        # Hz: lo de encima cuenta como agudo (choques de una pelea).
     max_audio_tracks: int = 4              # Pistas de audio que se miden (OBS: mezcla, juego, micro…).
     frame_fps: int = 2                     # Fotogramas/s analizados.
     frame_width: int = 640                 # Resolución de análisis (gris).
@@ -90,6 +91,15 @@ class DetectionSettings:
     dark_reference: float = 0.2            # (Witcher 1 de noche, peleas a brillo 0,05): solo el negro
                                            # puro lo está. En la penumbra la imagen cambia menos aunque
                                            # pase lo mismo: el cambio se mide como si tuviera este brillo.
+    fight_sharp_ratio: float = 3.0         # Pelea por el sonido: los agudos del juego (`sharp`) a más de
+                                           # esto × lo normal del vídeo (mediana jugando). Witcher 1: peleas
+                                           # 3-5×; andar o la taberna, 1-2×.
+    fight_sharp_window: int = 9            # s de media móvil de los agudos (un golpe suelto no es pelea).
+    fight_live_share: float = 0.6          # De esa ventana, al menos esta parte jugando (sin menús ni cargas).
+    fight_join: int = 30                   # Une tramos de pelea separados por hasta esto (s): la misma pelea.
+    fight_min_sharp: int = 15              # Una pelea tiene al menos estos segundos agudos (Witcher: andar
+                                           # por la ciudad daba rachas de 6-7 s; las peleas, 30 o más).
+    fight_hud: float = 0.5                 # Jugando = HUD visible por encima de esto (si el vídeo tiene HUD).
     edge_window: int = 4                   # principio ni al final de un Short: se recortan si caen en
                                            # sus primeros o últimos `edge_window` s (cine y acción).
     dead_lead: int = 1                     # Al cortar junto a un tramo muerto se quitan también estos

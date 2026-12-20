@@ -17,6 +17,7 @@ from shorts.detection import EventDetector, Interval, split_by_flag
 from shorts.planning.action import ActionScorer
 from shorts.planning.boss import BossClipBuilder
 from shorts.planning.dead_time import DeadTime, lit_change
+from shorts.planning.fights import playing_seconds, sharp_fights
 
 from shorts.speech import exclamation_seconds, saved_words
 
@@ -53,7 +54,7 @@ class SignalsMontageSource(MontageSource):
 
     def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
                chapters: Sequence[int] = (), deaths: Sequence[int] = (),
-               menus: Sequence[Range] = ()) -> Optional[List[MontagePiece]]:
+               menus: Sequence[Range] = (), notices: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
         analysis = self._analysis(video, output_dir)
         if analysis is None:
             return None
@@ -70,12 +71,13 @@ class SignalsMontageSource(MontageSource):
                         if s.kind in FEATURED_KINDS for part in (s.parts or ((s.start, s.end),))]
             acts = scripted_summary(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                     analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
-                                    dead, chapters, [b < DARK_LEVEL for b in analysis.signals.brightness], featured)
+                                    dead, chapters, analysis.black(self._d), featured,
+                                    analysis.sharp_fights(self._d, menus), notices)
             return with_outro(_with_deaths(acts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
         if options.kind is MontageKind.SUMMARY:       # el vídeo entero: aquí sí entra lo de los Shorts
             cuts = summary_cuts(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                 analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
-                                dead, options.max_cut, [b < DARK_LEVEL for b in analysis.signals.brightness])
+                                dead, options.max_cut, analysis.black(self._d))
             return with_outro(_with_deaths(cuts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
         used: List[Range] = []
         if output_dir is not None:      # siempre: los montajes son para lo que NO va en Shorts
@@ -98,7 +100,7 @@ class SignalsMontageSource(MontageSource):
         """Tu despedida al final del vídeo (de la transcripción; si no hay, los últimos 10 s)."""
         words = [(w.start, w.text) for w in saved_words(output_dir, video)] if output_dir else []
         return outro_piece(words, len(analysis.scores()), blocked,
-                           [b < DARK_LEVEL for b in analysis.signals.brightness])
+                           analysis.black(self._d))
 
     def _exclaimed(self, analysis: "_Analysis", output_dir: Path, video: Path) -> List[bool]:
         """Tus exclamaciones (de la transcripción que guardó el motor; ninguna si no hay)."""
@@ -163,6 +165,24 @@ class _Analysis:
                            for c in scorer.score_windows(s.loudness_db, getattr(self, "lit", s.scene),
                                                          self.dead, s.cuts)]
         return self._zones
+
+    def black(self, detection: DetectionSettings) -> List[bool]:
+        """Segundos negros (fundidos, cargas), que no se ponen en un montaje: oscuros y quietos,
+        o negro puro. Una pelea en un sitio oscuro se mueve (Witcher 1, el hospital a brillo
+        0,05: el Short de la emboscada se quedaba en 5 s porque todo contaba como negro)."""
+        s = self.signals
+        lit = getattr(self, "lit", s.scene)
+        return [b < detection.dead_pure_black or (b < DARK_LEVEL and (i >= len(lit) or lit[i] < detection.dead_scene))
+                for i, b in enumerate(s.brightness)]
+
+    def sharp_fights(self, detection: DetectionSettings, menus: Sequence[Range]) -> List[Range]:
+        """Las peleas por el sonido (agudos del juego mientras se juega; sin los menús)."""
+        total = len(self.signals.sharp)
+        dead = list(self.dead[:total]) + [False] * max(0, total - len(self.dead))
+        for a, b in menus:
+            for s in range(max(0, a), min(total, b)):
+                dead[s] = True
+        return sharp_fights(self.signals.sharp, playing_seconds(dead, self.signals.hud, detection, total), detection)
 
     def boss_fights(self, detection: DetectionSettings, scoring: ScoringSettings) -> List[BossFight]:
         """Los combates como los ven los Shorts de jefe: trozos de pelea y fin del golpe de

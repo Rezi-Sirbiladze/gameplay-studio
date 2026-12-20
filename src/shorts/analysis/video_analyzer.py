@@ -22,7 +22,7 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -32,7 +32,7 @@ from ..config import AnalysisSettings
 from ..ffmpeg import FFmpeg, FFmpegError
 from ..gpu_decode import cuvid_args
 from ..housekeeping import ANALYSIS_PREFIX
-from .audio import SILENCE_DB, audio_roles, loudness_per_second
+from .audio import SILENCE_DB, audio_roles, loudness_per_second, sharpness_per_second
 from .frame_analyzers import (BossBarAnalyzer, BrightnessAnalyzer, FixedEdgesAnalyzer, FrameAnalyzer,
                               LetterboxAnalyzer, SceneChangeAnalyzer)
 from .black_frames import BlackFrameSignal, BlackRun, merge_runs
@@ -63,6 +63,7 @@ class _LaneResult:
     cuts: List[CutEvent]
     blacks: Optional[List[BlackRun]] = None   # None = no se buscaron
     by_gpu: bool = True             # False si la GPU falló y lo hizo la CPU
+    sharp: List[List[float]] = field(default_factory=list)   # agudos (0-1), una lista por pista
 
 
 def chunks(duration: int, size: int) -> List[Lane]:
@@ -165,6 +166,10 @@ class VideoAnalyzer:
         if roles.game is not None or roles.voice is not None:
             self._log(audio_summary(roles.game, roles.voice))
         loudness = tracks[roles.game if roles.game is not None else 0]
+        sharp_tracks, _ = merge_tracks([r.sharp for r in results], [lane.length for lane in lanes],
+                                       self._tracks, fill=0.0)
+        sharp = sharp_tracks[roles.game if roles.game is not None else 0]
+        sharp = (sharp + [0.0] * length)[:length]
         events = [event for result in results for event in result.cuts]
         found = [r.blacks for r in results]
         blacks = (merge_runs([run for runs in found for run in runs], 1.5 / self._s.cut_fps, length)
@@ -188,6 +193,7 @@ class VideoAnalyzer:
             voice_db=tracks[roles.voice] if roles.voice is not None else [],
             voice_track=roles.voice if roles.voice is not None else -1,
             blacks=blacks,
+            sharp=sharp,
         )
 
     def _build_frame_analyzers(self) -> List[FrameAnalyzer]:
@@ -246,8 +252,11 @@ class VideoAnalyzer:
             raise FFmpegError(f"Fallo al analizar {video.name}: "
                               f"{err_log.read_text(errors='replace').strip()[-800:]}")
         loudness = [loudness_per_second(pcm, s.audio_sample_rate) if pcm.exists() else [] for pcm in pcms]
+        sharp = [sharpness_per_second(pcm, s.audio_sample_rate, s.sharp_cutoff_hz) if pcm.exists() else []
+                 for pcm in pcms]
         return _LaneResult(analyzers, loudness, cuts.events(workdir, lane.start) if cuts else [],
-                           blacks.runs(workdir, lane.start, lane.length) if blacks and analyzers else None)
+                           blacks.runs(workdir, lane.start, lane.length) if blacks and analyzers else None,
+                           sharp=sharp)
 
     def _advance(self) -> None:
         """Un fotograma más (de cualquier trozo): «    40 %» cada 10 % del total."""
@@ -301,7 +310,7 @@ def split_graph(frames: str, frame_fps: int, cuts: ShotCutSignal,
 
 
 def merge_tracks(parts: Sequence[Sequence[Sequence[float]]], lengths: Sequence[Optional[int]],
-                 count: int) -> Tuple[List[List[float]], int]:
+                 count: int, fill: float = SILENCE_DB) -> Tuple[List[List[float]], int]:
     """Las pistas de audio de cada trozo, una detrás de otra, y cuántos trozos venían cortos.
     Una pista que falta en un trozo se rellena con silencio: si no, todo lo que viene detrás
     se corre de sitio (NTE 1, 19 dic: el juego salía como voz en un análisis y como juego en
@@ -313,7 +322,7 @@ def merge_tracks(parts: Sequence[Sequence[Sequence[float]]], lengths: Sequence[O
             part = list(lane_parts[k]) if k < len(lane_parts) else []
             if length is not None:              # cada trozo ocupa justo sus segundos
                 short += len(part) < length * MIN_AUDIO_SHARE
-                part = (part + [SILENCE_DB] * length)[:length]
+                part = (part + [fill] * length)[:length]
             track += part
     return tracks, short
 

@@ -28,6 +28,10 @@ class JsonCache:
         with self._lock:
             return self._load().get(key, default)
 
+    def keys(self) -> list:
+        with self._lock:
+            return list(self._load())
+
     def put(self, key: str, value: Any) -> None:
         with self._lock:
             self._load()[key] = value

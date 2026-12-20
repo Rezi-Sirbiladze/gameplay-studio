@@ -13,7 +13,7 @@ from unittest import mock
 
 from shorts_app.domain.boss_names import TextLine
 from shorts_app.domain.chapters import Chapter, ChapterKind, VideoChapters
-from shorts_app.domain.zone_names import (TITLE, BoxMemory, Sighting, ZoneEvent, apply_place_names, clean_title,
+from shorts_app.domain.zone_names import (MISSION, TITLE, BoxMemory, Sighting, ZoneEvent, apply_place_names, clean_title,
                                           apply_zone_names, classify_events, explore_ranges, has_unnamed_explore,
                                           looks_like_place, scan_ranges, title_lines, zone_events)
 from shorts_app.presenters import ChaptersPresenter
@@ -310,22 +310,44 @@ class _Recognizer(TextRecognizer):
         return [_line("Monte Gelmir", 230)] if image.stem in ("50", "100") else []
 
 
+class _Notices(TextRecognizer):
+    """Avisos pequeños, uno tras otro y siempre en el mismo sitio (Witcher 1, 36:36)."""
+    def read(self, image):
+        texts = {0: "New Quest: Wanted", 50: "New Quest: Ramsmeat", 100: "Quest Updated: Ramsmeat",
+                 150: "Quest Updated: Wanted", 200: "Quest Updated: Crown", 250: "New Quest: Crown"}
+        text = texts.get(int(image.stem))
+        return [_line(text, 440, height=16, left=380, width=200)] if text else []
+
+
 class OcrZoneNameReaderTest(unittest.TestCase):
     def test_only_frames_with_big_new_text_are_read(self):
         ffmpeg, recognizer = _FakeFFmpeg(), _Recognizer()
         with mock.patch.object(zone_name_reader, "find_signals", return_value=None):
             events = OcrZoneNameReader(recognizer, ffmpeg).read(Path("v.mkv"), None, _chapters())
         self.assertEqual(events, [ZoneEvent(50, "Monte Gelmir"), ZoneEvent(100, "Monte Gelmir")])
-        scan = [c for c in ffmpeg.calls if c[2]]
         titles = [c for c in ffmpeg.calls if not c[2]]
+        scan = ffmpeg.calls[:ffmpeg.calls.index(titles[0])]
+        rest = ffmpeg.calls[ffmpeg.calls.index(titles[-1]) + 1:]
         self.assertLessEqual(max(length for _, length, _ in scan), zone_name_reader.CHUNK)
         # del jefe y la cinemática, solo los primeros segundos de la cinemática (su título)
         self.assertEqual([(s, l) for s, l, _ in scan if 300 <= s < 450], [(395, 25)])
         # y esos se miran otra vez decodificando a menudo: los títulos animados duran poco
         self.assertEqual(titles, [(395, 25, False)])
+        # el resto (jefe, cinemática) solo para los avisos pequeños: «Quest Completed» al hablar
+        self.assertEqual([(s, l) for s, l, _ in rest], [(300, 95), (420, 30)])
         # `locate` por defecto lee; aun así solo se leen DOS veces más los fotogramas con cartel,
         # y otras dos sus cajas nuevas (avisos y pantallas de carga; el lector real lee solo el recorte)
         self.assertEqual(recognizer.reads, len([1 for s, l, _ in ffmpeg.calls for _ in range(0, int(l), 50)]) + 4)
+
+    def test_a_notice_during_a_scene_or_a_fight_is_read(self):
+        class InScene(TextRecognizer):
+            def read(self, image):
+                texts = {0: "New Quest: Wanted", 50: "Quest Updated: Wanted", 350: "Quest Completed: Wanted"}
+                text = texts.get(int(image.stem))
+                return [_line(text, 440, height=16, left=380, width=200)] if text else []
+        with mock.patch.object(zone_name_reader, "find_signals", return_value=None):
+            events = OcrZoneNameReader(InScene(), _FakeFFmpeg()).read(Path("v.mkv"), None, _chapters())
+        self.assertIn(350, [e.second for e in events if e.kind == MISSION])     # 350: en el jefe
 
     def test_far_apart_keyframes_sample_by_decoding(self):
         ffmpeg = _FakeFFmpeg(gap=8.0)
@@ -337,6 +359,12 @@ class OcrZoneNameReaderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(png_size(_png(Path(tmp) / "a.png", 5, 7)), (5, 7))
         self.assertFalse(OcrZoneNameReader(None, _FakeFFmpeg()).available)
+
+    def test_a_notice_replacing_another_in_the_same_place_is_read(self):
+        with mock.patch.object(zone_name_reader, "find_signals", return_value=None):
+            events = OcrZoneNameReader(_Notices(), _FakeFFmpeg()).read(Path("v.mkv"), None, _chapters())
+        missions = [e.second for e in events if e.kind == MISSION]
+        self.assertEqual(missions, [0, 50, 100, 150, 200, 250])   # también los que no movieron la caja
 
     def test_cache_reads_once_unless_forced(self):
         with tempfile.TemporaryDirectory() as tmp:

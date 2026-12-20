@@ -67,8 +67,10 @@ class MontagePresenter:
                  show_in_player: Callable[[float], None],
                  chapters: ChaptersSource = lambda: None,
                  on_made: Callable[[], None] = lambda: None,
-                 deaths: Optional[DeathReader] = None, tasks: Optional[BackgroundTasks] = None) -> None:
+                 deaths: Optional[DeathReader] = None, tasks: Optional[BackgroundTasks] = None,
+                 notices: Callable[[Path], List[int]] = lambda video: []) -> None:
         self._view = view
+        self._notices = notices
         # Las muertes (carteles «Wasted», «You died»…) van al final del resumen. Buscarlas
         # cuesta minutos: se hace una vez por vídeo, en segundo plano, antes del resumen.
         self._deaths = deaths if deaths is not None and deaths.available and tasks is not None else None
@@ -248,7 +250,8 @@ class MontagePresenter:
         starts = [c.start for c in chapters.chapters] if chapters is not None else []
         deaths = (self._deaths.known(self._video) if self._deaths is not None and self._video else None) or []
         menus = self._deaths.menus(self._video) if self._deaths is not None and self._video else []
-        return self._source.pieces(self._video, self._output, options, starts, deaths, menus)
+        notices = self._notices(self._video) if self._video is not None else []
+        return self._source.pieces(self._video, self._output, options, starts, deaths, menus, notices)
 
     def _start_batch(self, auto: bool) -> None:
         self.save_preferences()

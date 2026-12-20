@@ -144,6 +144,7 @@ def build_app(data_dir: Path) -> App:
         render_options=window.form_values,
         suggestions=CachedSignalsSuggestionProvider(deaths_reader),
     )
+    zones = CachedZoneNameReader(OcrZoneNameReader(recognizer), data_dir / "capitulos" / "zonas_leidas.json")
     chapters = ChaptersPresenter(
         view=window.chapters_page,
         detector=SignalsChapterDetector(),
@@ -151,7 +152,7 @@ def build_app(data_dir: Path) -> App:
         player_position=window.pins_page.current_position,
         names=CachedBossNameReader(OcrBossNameReader(recognizer), data_dir / "capitulos" / "nombres_leidos.json"),
         tasks=QtBackgroundTasks(),
-        zones=CachedZoneNameReader(OcrZoneNameReader(recognizer), data_dir / "capitulos" / "zonas_leidas.json"),
+        zones=zones,
     )
     uploads = JsonUploadRegistry(data_dir / UPLOADS_DIR / REGISTRY_FILE)
     publish = PublishPresenter(
@@ -187,6 +188,7 @@ def build_app(data_dir: Path) -> App:
         on_made=publish.refresh,            # los montajes nuevos se programan con los Shorts
         deaths=deaths_reader,
         tasks=QtBackgroundTasks(),
+        notices=zones.notices,              # los avisos de misión ya leídos, unos segundos en el resumen
     )
 
     def after_edit(clip: Path) -> None:   # las listas y Publicar leen el informe ya cambiado

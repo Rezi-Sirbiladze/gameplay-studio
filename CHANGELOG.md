@@ -1,5 +1,28 @@
 # Changelog
 
+## Motor 3.26.0 / App 0.71.0 — 20 dic 2026 (Witcher 1: todas las peleas y avisos en el resumen)
+- Señal nueva `sharp` (`SIGNALS_VERSION` 12): parte de la energía del audio del juego por
+  encima de 2,5 kHz, por segundo. Una pelea suena aguda (choques, golpes); andar, hablar o la
+  música, grave. Witcher 1: peleas 3-5 veces lo normal del vídeo; andar o la taberna, 1-2.
+- Peleas por el sonido (`planning/fights.py`): media de 9 s jugando (sin menús, cargas ni,
+  si el vídeo tiene HUD, sin él) por encima de 3 × la mediana del propio vídeo, unidas a menos
+  de 30 s y con al menos 15 s agudos. Witcher 1: las 4 peleas de verdad, ninguna falsa.
+- Resumen por actos: cada pelea sale (la mejor jugada y una más por minuto de pelea) y cada
+  aviso de misión sale unos 6 s (si cae junto a otro trozo, ese trozo se alarga); el aviso
+  que abre un capítulo abre su acto.
+- Negro = oscuro **y quieto** (o negro puro): las peleas en sitios oscuros (el hospital de
+  Witcher, brillo 0,05) ya no se recortan; el Short de la emboscada se quedaba en 5 s.
+- Avisos seguidos en el mismo sitio: se leen todas las cajas pequeñas, no solo las nuevas
+  («New Quest: Suspect: Ramsmeat» tras «Quest Updated: The Crown Witness» parecía HUD fijo).
+  También se buscan en conversaciones y escenas, solo las cajas pequeñas («Quest Completed»
+  al acabar de hablar). Lecturas malas en plena pelea («ViziaConeal») se juntan con el aviso
+  bien leído. Con avisos de misión, los «títulos» de escena no cuentan (un nombre flotante,
+  «Cityguard», tapaba dos misiones). Caché de zonas v6.
+- Al quitar negros al montar se queda el tramo con el momento importante (el golpe o el
+  aviso), no siempre el más largo: un parpadeo negro de 0,4 s se comía un aviso.
+- Witcher 1 (`witcher1 11 v2`): los 9 avisos del vídeo (antes 6) y las 4 peleas, todos en el
+  resumen (7:23). Los capítulos del resumen llevan emojis (commit 56a2bc1). 667 tests.
+
 ## App 0.70.0 — 20 dic 2026 (Witcher 1: capítulos por misión)
 - Avisos de misión: una línea «Cabecera: Nombre» («Quest Updated: The Crown Witness») cuya
   cabecera tiene algún nombre que vuelve a salir (la misión avanza). Cada aviso de otra misión

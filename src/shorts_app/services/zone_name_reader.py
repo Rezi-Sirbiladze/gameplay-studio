@@ -20,7 +20,7 @@ from typing import List, Optional, Tuple
 from shorts.ffmpeg import FFmpeg, FFmpegError
 
 from ..domain.chapters import VideoChapters
-from ..domain.notices import loading_zones, mission_events, parse_notice
+from ..domain.notices import MissionEvent, loading_zones, mission_events, parse_notice, tidy_missions
 from ..domain.zone_names import (LOADING, MAX_BOXES, MISSION, BoxMemory, Sighting, ZoneEvent, classify_events,
                                  has_title_box, opening_ranges, scan_ranges, title_lines, zone_events)
 from .contracts import TextRecognizer, ZoneNameReader
@@ -83,12 +83,35 @@ class OcrZoneNameReader(ZoneNameReader):
                 for second, image in shots:
                     sightings += self._sightings(second, image, None)   # sin HUD: todo cuenta
                     image.unlink(missing_ok=True)
+            # Los avisos también salen en conversaciones y escenas («Quest Completed» al acabar de
+            # hablar, Witcher 1 a 1:00:14): ahí solo se buscan las cajas pequeñas (rápido).
+            scanned = scan_ranges(chapters.chapters, chapters.duration, openings)
+            for index, (start, end) in enumerate(_chunks(_gaps(scanned, chapters.duration))):
+                try:
+                    shots = self._ffmpeg.sample_frames(video, Path(tmp) / f"resto{index}", start, end - start,
+                                                       READ_WIDTH, keyframes_only, SAMPLE_EVERY)
+                except (FFmpegError, OSError):
+                    continue
+                notices_memory = BoxMemory(NOTICE_MIN_HEIGHT)
+                for second, image in shots:
+                    self._small_texts(second, image, self._recognizer.locate(image), notices_memory, small)
+                    image.unlink(missing_ok=True)
         events = classify_events(zone_events(sightings, frames, brightness), chapters.chapters, openings)
         notices = [n for n in (parse_notice(s, text) for s, text in small) if n is not None]
         events += [ZoneEvent(e.second, e.name, MISSION) for e in mission_events(notices)]
         if found:
             events += [ZoneEvent(e.second, e.name, LOADING) for e in loading_zones(small, found[0].scene, found[0].hud)]
         return sorted(events, key=lambda e: e.second)
+
+    def _small_texts(self, second: float, image: Path, boxes, notices: BoxMemory,
+                     small: List[Tuple[float, str]]) -> None:
+        """Lee las cajas pequeñas (avisos, nombres de la pantalla de carga) y las apunta en `small`.
+        Todas, no solo las nuevas: un aviso que sustituye a otro en el mismo sitio parece fijo.
+        Leer solo el recorte cuesta ~10 ms por caja."""
+        width, height = png_size(image)
+        tall = notices.tall(boxes, width, height)
+        if tall and len(boxes) <= MAX_BOXES:      # con muchas cajas es un menú
+            small += [(second, text) for text in self._recognizer.read_boxes(image, tall) if text.strip()]
 
     def _sightings(self, second: float, image: Path, memory: Optional[BoxMemory],
                    notices: Optional[BoxMemory] = None,
@@ -99,13 +122,21 @@ class OcrZoneNameReader(ZoneNameReader):
         width, height = png_size(image)
         boxes = self._recognizer.locate(image)
         if notices is not None and small is not None:
-            fresh = notices.fresh(boxes, width, height)
-            if fresh and len(boxes) <= MAX_BOXES:      # con muchas cajas es un menú
-                small += [(second, text) for text in self._recognizer.read_boxes(image, fresh) if text.strip()]
+            self._small_texts(second, image, boxes, notices, small)
         if not (has_title_box(boxes, width, height) if memory is None else memory.worth_reading(boxes, width, height)):
             return []
         return [Sighting(second, line.text, line.confidence)
                 for line in title_lines(self._recognizer.read(image), width, height)]
+
+
+def _gaps(ranges: List[Tuple[int, int]], duration: int) -> List[Tuple[int, int]]:
+    """Lo que queda del vídeo fuera de `ranges` (ordenados y sin solaparse)."""
+    gaps, last = [], 0
+    for start, end in ranges:
+        if start > last:
+            gaps.append((last, start))
+        last = max(last, end)
+    return gaps + ([(last, duration)] if duration > last else [])
 
 
 def _chunks(ranges: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
@@ -126,7 +157,7 @@ class CachedZoneNameReader(ZoneNameReader):
     Leer las zonas cuesta minutos: no se repite al volver a abrir la app, solo al pulsar el
     botón (`force`) o si cambian los tramos de explorar."""
 
-    VERSION = 4     # 4: avisos de misión y nombres de pantalla de carga. Súbelo si cambia cómo se reconocen los carteles: lo guardado antes se ignora
+    VERSION = 6     # 6: avisos también en escenas y conversaciones; 5: avisos seguidos en el mismo sitio; 4: avisos de misión y nombres de pantalla de carga. Súbelo si cambia cómo se reconocen los carteles: lo guardado antes se ignora
 
     def __init__(self, inner: ZoneNameReader, file: Path) -> None:
         self._inner = inner
@@ -144,6 +175,25 @@ class CachedZoneNameReader(ZoneNameReader):
         if force or not self._store.has(key):
             events = self._inner.read(video, output_dir, chapters, force)
             self._store.put(key, [[e.second, e.name, e.kind, e.opening, e.seen] for e in events])
+            self._store.put(self._latest(video), key)
+            self._store.save()
+        elif self._store.get(self._latest(video)) != key:
+            self._store.put(self._latest(video), key)
             self._store.save()
         return [ZoneEvent(int(item[0]), str(item[1]), *[str(k) for k in item[2:3]], *[int(n) for n in item[3:5]])
                 for item in self._store.get(key)]
+
+    def notices(self, video: Path) -> List[int]:
+        """Los avisos de misión de la última lectura de este vídeo (sin leer nada)."""
+        key = self._store.get(self._latest(video))
+        if key is None:      # leído antes de guardar cuál fue la última: cualquiera de este vídeo
+            prefix = f"v{self.VERSION}|{file_identity(video)}|"
+            key = next((k for k in reversed(self._store.keys()) if k.startswith(prefix)), None)
+        if key is None or not self._store.has(key):
+            return []
+        missions = [MissionEvent(int(item[0]), str(item[1])) for item in self._store.get(key)
+                    if len(item) > 2 and item[2] == MISSION]
+        return [e.second for e in tidy_missions(missions)]
+
+    def _latest(self, video: Path) -> str:
+        return f"v{self.VERSION}|{file_identity(video)}|ultima"

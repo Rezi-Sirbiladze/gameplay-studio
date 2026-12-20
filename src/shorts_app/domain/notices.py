@@ -35,6 +35,7 @@ SAME_NOTICE = 12            # s: la misma cabecera y nombre a menos de esto = el
 REPEAT_GAP = 30             # s: un nombre que vuelve a salir pasado esto es una misión que avanza
 SIMILAR = 0.8               # parecido (0-1) para que dos lecturas sean el mismo texto: el lector
                             # se come letras («Quest Udated», «The Crown Winess»)
+ON_SCREEN_SIMILAR = 0.6     # el mismo aviso en pantalla, aunque se lea mal (en una pelea)
 CATALOG_SHARE = 0.6         # si tantos nombres de una cabecera empiezan por la misma palabra, es un
                             # catálogo («Characters - Thaler», «Locations - Mage's Tower»), no misiones
 MISSION_ICON = "❗"
@@ -134,24 +135,38 @@ class _Tagged(str):
 
 
 def _closest(text: str, known: List[str]) -> str:
-    for other in known:
-        if SequenceMatcher(None, text, other).ratio() >= SIMILAR:
-            return other
+    """La forma ya vista más parecida, o esta si no se parece a ninguna."""
+    best = max(known, key=lambda other: SequenceMatcher(None, text, other).ratio(), default=None)
+    if best is not None and SequenceMatcher(None, text, best).ratio() >= SIMILAR:
+        return best
     known.append(text)
     return text
 
 
 def _merge_on_screen(notices: Sequence[Notice]) -> List[List[Notice]]:
-    """Las lecturas del mismo aviso mientras está en pantalla, juntas."""
+    """Las lecturas del mismo aviso mientras está en pantalla, juntas. En pantalla basta un
+    parecido menor (`ON_SCREEN_SIMILAR`): en plena pelea el lector lee «ViziaConeal» por
+    «Vizima Confidential» (0,76). El grupo se queda con el nombre que más se lee en el vídeo."""
     groups: List[List[Notice]] = []
     for notice in sorted(notices, key=lambda n: n.second):
         same = next((g for g in reversed(groups) if notice.second - g[-1].second <= SAME_NOTICE
-                     and key(g[0].header) == key(notice.header) and key(g[0].name) == key(notice.name)), None)
+                     and key(g[0].header) == key(notice.header)
+                     and any(_similar(key(n.name), key(notice.name), ON_SCREEN_SIMILAR) for n in g)), None)
         if same is None:
             groups.append([notice])
         else:
             same.append(notice)
-    return groups
+    count = Counter(key(n.name) for n in notices)
+    result = []
+    for group in groups:
+        best = max(group, key=lambda n: count[key(n.name)])
+        result.append([Notice(group[0].second, group[0].header, best.name), *group[1:]] if best is not group[0]
+                      else group)
+    return result
+
+
+def _similar(a: str, b: str, limit: float) -> bool:
+    return a == b or SequenceMatcher(None, a, b).ratio() >= limit
 
 
 def _mission_headers(groups: Sequence[List[Notice]]) -> Set[str]:
@@ -166,6 +181,8 @@ def _mission_headers(groups: Sequence[List[Notice]]) -> Set[str]:
 
 def _catalog(names: Sequence[str]) -> bool:
     """¿Casi todos los nombres empiezan por la misma palabra? Entradas de un diario o bestiario."""
+    distinct = {key(n): n for n in names}.values()      # la misma misión varias veces no es un catálogo
+    names = list(distinct)
     firsts = Counter(str(n).split()[0].lower() for n in names if str(n).split())
     return len(names) >= 2 and max(firsts.values(), default=0) >= CATALOG_SHARE * len(names)
 
@@ -207,6 +224,24 @@ def _loading(second: int, scene: Sequence[float], hud: Sequence[float]) -> bool:
 
 
 # --- capítulos ----------------------------------------------------------------------------
+def tidy_missions(missions: Sequence[MissionEvent]) -> List[MissionEvent]:
+    """Avisos ya leídos (de la caché) con el nombre mal leído junto a otro bien leído: el mismo
+    aviso, una vez y con el nombre que más sale (como `mission_events` con las lecturas)."""
+    ordered = sorted(missions, key=lambda e: e.second)
+    count = Counter(key(e.name) for e in ordered)
+    def usual(name: str) -> str:
+        close = [e.name for e in ordered if _similar(key(e.name), key(name), ON_SCREEN_SIMILAR)]
+        return max(close, key=lambda n: (count[key(n)], len(n)), default=name)
+    result: List[MissionEvent] = []
+    for event in ordered:
+        last = result[-1] if result else None
+        if last is not None and event.second - last.second <= SAME_NOTICE and \
+                _similar(key(last.name), key(event.name), ON_SCREEN_SIMILAR):
+            continue
+        result.append(event)
+    return [MissionEvent(e.second, usual(e.name)) for e in result]
+
+
 def apply_missions(chapters: Sequence[Chapter], missions: Sequence[MissionEvent], duration: int,
                    min_length: int = MIN_CHAPTER) -> Tuple[List[Chapter], List[str]]:
     """Un capítulo por misión desde cada aviso: los capítulos de serie (explorar, cinemática
@@ -214,6 +249,7 @@ def apply_missions(chapters: Sequence[Chapter], missions: Sequence[MissionEvent]
     seguidos de la misma misión no parten nada. Lo escrito a mano y los jefes no se tocan."""
     if not missions:
         return list(chapters), []
+    missions = tidy_missions(missions)
     ordered = sorted(chapters, key=lambda c: c.start)
     ends = [c.start for c in ordered[1:]] + [duration]
     changes = _mission_changes(missions)

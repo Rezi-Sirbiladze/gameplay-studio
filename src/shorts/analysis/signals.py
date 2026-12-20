@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
 
-SIGNALS_VERSION = 11  # súbelo si cambia el formato o la detección, para invalidar cachés antiguas
+SIGNALS_VERSION = 12  # súbelo si cambia el formato o la detección, para invalidar cachés antiguas
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,8 @@ class VideoSignals:
     # Pantallas negras [desde, hasta] en s (al fotograma, a 30 fps). None = este análisis no las
     # buscó (cachés de antes del 16 dic: siguen valiendo, los montajes las buscan trozo a trozo).
     blacks: Optional[List[List[float]]] = None
+    # 0-1 por segundo: parte de la energía del juego que es aguda (choques, golpes: una pelea).
+    sharp: List[float] = field(default_factory=list)
 
     def to_dict(self) -> Dict:
         return {"version": SIGNALS_VERSION, **asdict(self)}

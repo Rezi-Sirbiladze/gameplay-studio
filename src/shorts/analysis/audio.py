@@ -36,6 +36,37 @@ def loudness_per_second(pcm_file: Path, sample_rate: int, chunk_seconds: int = C
     return result
 
 
+SHARP_CUTOFF_HZ = 2500.0   # por encima, el «metal» de una pelea (espadas, golpes, gritos)
+
+
+def sharpness_per_second(pcm_file: Path, sample_rate: int, cutoff_hz: float = SHARP_CUTOFF_HZ,
+                         chunk_seconds: int = CHUNK_SECONDS) -> List[float]:
+    """Qué parte (0-1) de la energía de cada segundo está por encima de `cutoff_hz`.
+
+    Una pelea suena aguda (choques, golpes, gritos); andar, hablar o la música de fondo, grave.
+    Witcher 1 (20 dic, pista del juego a 8 kHz): peleas 0,033-0,043; andar, la taberna o la
+    ciudad 0,013-0,021. No depende del volumen: una pelea lejana o bajita también es aguda.
+    Un segundo en silencio da 0."""
+    result: List[float] = []
+    chunk = chunk_seconds * sample_rate
+    first_high = int(np.ceil(cutoff_hz))   # con bloques de 1 s, cada bin del espectro es 1 Hz
+    with pcm_file.open("rb") as fh:
+        while True:
+            samples = np.fromfile(fh, dtype="<i2", count=chunk)
+            seconds = len(samples) // sample_rate
+            if seconds == 0:
+                break
+            blocks = samples[: seconds * sample_rate].astype(np.float32).reshape(seconds, sample_rate)
+            power = np.abs(np.fft.rfft(blocks, axis=1)) ** 2
+            total = power[:, 1:].sum(axis=1)
+            high = power[:, first_high:].sum(axis=1)
+            share = np.where(total > 0, high / np.maximum(total, 1e-12), 0.0)
+            result += [round(float(v), 4) for v in share]
+            if len(samples) < chunk:
+                break
+    return result
+
+
 # --- varias pistas: mezcla, juego y voz ------------------------------------------------------------
 SOUND_DB = -50.0          # un segundo por encima de esto «suena»
 GAME_MIN_SOUND = 0.8      # el juego suena casi siempre (GTA 3: 96 % de los segundos)

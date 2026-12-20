@@ -85,9 +85,10 @@ class MontageSource(ABC):
     @abstractmethod
     def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
                chapters: Sequence[int] = (), deaths: Sequence[int] = (),
-               menus: Sequence[Tuple[int, int]] = ()) -> Optional[List[MontagePiece]]:
+               menus: Sequence[Tuple[int, int]] = (), notices: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
         """`chapters`: dónde empieza cada capítulo; el resumen los usa como actos.
-        `deaths`: los carteles de muerte o fallo; el resumen los pone en su acto."""
+        `deaths`: los carteles de muerte o fallo; el resumen los pone en su acto.
+        `notices`: los avisos de misión; el resumen enseña cada uno unos segundos."""
 
 
 class ShortOriginals(ABC):
@@ -165,6 +166,10 @@ class ZoneNameReader(ABC):
     def read(self, video: Path, output_dir: Optional[Path], chapters: VideoChapters,
              force: bool = False) -> List[ZoneEvent]:
         """`force`: leer otra vez aunque ya se hiciera (lo pide el usuario con el botón)."""
+
+    def notices(self, video: Path) -> List[int]:
+        """Segundos de los avisos de misión ya leídos de este vídeo ([] si aún no se leyó)."""
+        return []
 
 
 class ChapterStore(ABC):

@@ -346,6 +346,27 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   («New entry in Journal: Characters - Thaler») también repite nombres → regla del catálogo;
   menús de pausa en pantalla quieta → como mucho 2 textos en ese segundo.
 
+## Motor 3.26.0 / App 0.71.0 — Todas las peleas y avisos de Witcher 1 en el resumen (20 dic)
+- Rezi: «¿están todas las peleas en el resumen y todos los momentos de adquirir/actualizar/
+  terminar las misiones?». No: 4 peleas de verdad (21:27, 26:40-29:56, 36:35, 52:40) y salían
+  a trozos de 5 s o nada; 9 avisos de verdad (lectura de control de la franja de abajo cada
+  segundo) y se leían 6.
+- Peleas: con volumen y cambio de imagen, andar por la ciudad puntuaba más que pelear (la
+  pelea de la calle era la 136.ª de 1275 ventanas). Lo que las separa es lo **agudo** del
+  audio del juego (parte de la energía por encima de 2,5 kHz): peleas 3-5 × la mediana del
+  vídeo, andar 1-2 ×. Con la regla (media de 9 s jugando > 3 ×, unidas a < 30 s, ≥ 15 s
+  agudos): las 4 peleas y ninguna falsa (andar por la ciudad daba rachas de 6-7 s).
+- El hospital (brillo 0,05) contaba como negro y el Short de la emboscada se quedaba en 5 s:
+  negro = oscuro y quieto.
+- Avisos que faltaban: dos seguidos en el mismo sitio (parecía HUD fijo), uno en una
+  conversación (no se buscaba ahí) y lecturas malas en plena pelea. Un parpadeo negro de 0,4 s
+  partía un trozo y se perdía su aviso.
+- Revisado con hojas de contacto del resumen: los 9 avisos se leen en pantalla y las 4 peleas
+  salen. Salida `witcher1 11 v2` (lectura de avisos y zonas: 27 min).
+- GTA 3 (`gta3 9 v2`, misma regla): 7 tramos «agudos» (9 min de 93): tiroteo, persecuciones con
+  derrapes y la misión del avión bajo la lluvia. La lluvia fuerte también suena aguda: en GTA
+  añade alguna jugada de conducción al resumen (no es un fallo grave; vigilar).
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

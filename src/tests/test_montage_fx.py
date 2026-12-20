@@ -188,6 +188,11 @@ class BlackTrimTest(unittest.TestCase):
         self.assertEqual(black_trim(4.0, [(1.0, 2.6)]), (2.6, 4.0))     # fundido en medio de una escena
         self.assertEqual(black_trim(4.0, []), (0.0, 4.0))
 
+    def test_keeps_the_part_with_the_important_second(self):
+        from shorts.rendering.montage_fx import black_trim
+        self.assertEqual(black_trim(13.0, [(6.6, 7.0)]), (0.0, 6.6))            # el más largo
+        self.assertEqual(black_trim(13.0, [(6.6, 7.0)], keep=8.5), (7.0, 13.0))  # el del aviso
+
     def test_never_leaves_almost_nothing(self):
         from shorts.rendering.montage_fx import black_trim
         self.assertEqual(black_trim(2.0, [(0.0, 0.7), (1.2, 2.0)]), (0.0, 2.0))

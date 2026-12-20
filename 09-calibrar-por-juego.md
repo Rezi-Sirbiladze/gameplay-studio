@@ -42,7 +42,7 @@ para los juegos ya probados. No se añade nunca un caso especial para un juego.
 | Neverness To Everness (NTE) | ✔ | ✔ | ✔ | ✔ | ✔ (a veces) | — | no tiene carteles | Juego de referencia (`nte 1`) |
 | Lords of the Fallen (LOTF) | ? | ? | ? | sin botones | ? | ? | debería tener | Sin grabación nueva para probar |
 | GTA 3 | sin jefes | — | ✔ (el HUD desaparece) | — | subtítulos sin nombre | ? | ✔ título de misión (4/4); barrios ignorados | Probado con `gta3 9` (18 dic) |
-| The Witcher 1 | sin jefes (2 falsos quitados) | — | conversaciones sin HUD ✔ | — | ? | ? | ✔ pantallas de carga; ✔ avisos de misión → capítulos | `witcher1 11` (20 dic): ~30 % menús; peleas de noche |
+| The Witcher 1 | sin jefes (2 falsos quitados) | — | conversaciones sin HUD ✔ | — | ? | ? | ✔ pantallas de carga; ✔ avisos de misión → capítulos (9/9) | `witcher1 11 v2` (20 dic): ~30 % menús; peleas solo por el sonido agudo (4/4) |
 
 ✔ = probado y bien · ? = por probar · — = no aplica
 

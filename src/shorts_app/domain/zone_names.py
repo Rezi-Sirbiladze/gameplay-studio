@@ -114,6 +114,12 @@ class BoxMemory:
         """Filtro rápido con las cajas SIN leer: ¿hay una caja grande que no sea HUD fijo?"""
         return bool(self.fresh(boxes, width, height)) and len(boxes) <= MAX_BOXES
 
+    def tall(self, boxes: Sequence[TextLine], width: float, height: float) -> List[TextLine]:
+        """Las cajas de al menos `min_height`, fijas o no. Para los avisos: uno nuevo sale en el
+        mismo sitio que el anterior (Witcher 1, 36:36: «New Quest: Suspect: Ramsmeat» justo
+        tras «Quest Updated: The Crown Witness») y por la posición parecía HUD fijo."""
+        return [b for b in boxes if _title_geometry(b, width, height, self._min_height)]
+
     def fresh(self, boxes: Sequence[TextLine], width: float, height: float) -> List[TextLine]:
         """Las cajas de al menos `min_height` que no son HUD fijo (aún sin leer)."""
         if width <= 0 or height <= 0:
@@ -233,7 +239,11 @@ def apply_place_names(chapters: Sequence[Chapter], events: Sequence[ZoneEvent], 
     """Primero los títulos (un capítulo por misión) y luego las zonas en lo que queda, salvo
     que cambien tanto que sean ruido. Devuelve los capítulos y los nombres usados."""
     from .notices import MissionEvent, apply_missions     # notices importa este módulo
-    titles = [e for e in events if e.kind == TITLE]
+    # Con avisos de misión, ellos dicen qué misión es; un «título» leído al empezar una escena
+    # sobra y puede ser un nombre flotante (Witcher 1: «Cityguard» a 41:26 se quedaba con todo
+    # lo que venía detrás y tapaba dos misiones).
+    has_missions = any(e.kind == MISSION for e in events)
+    titles = [] if has_missions else [e for e in events if e.kind == TITLE]
     loading = [replace(e, kind=ZONE) for e in events if e.kind == LOADING]
     # Con nombres de pantalla de carga, los demás carteles sueltos sobran (Witcher 1: nombres de
     # enemigos y objetos que flotan sobre ellos se colaban como zonas).

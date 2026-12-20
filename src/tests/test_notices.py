@@ -4,7 +4,7 @@ import unittest
 from shorts_app.domain.chapters import Chapter, ChapterKind
 from shorts_app.domain.notices import (MISSION_ICON, MissionEvent, apply_missions, loading_zones, mission_events,
                                        parse_notice)
-from shorts_app.domain.zone_names import LOADING, MISSION, ZONE, ZoneEvent, apply_place_names
+from shorts_app.domain.zone_names import LOADING, MISSION, TITLE, ZONE, ZoneEvent, apply_place_names
 
 
 def notices(*items):
@@ -37,6 +37,32 @@ class MissionTest(unittest.TestCase):
         # «Wanted» cuenta: su cabecera es de misiones; el diario no (cada personaje sale una vez)
         self.assertEqual([(e.second, e.name) for e in events],
                          [(100, "The Crown Witness"), (400, "The Crown Witness"), (900, "Wanted")])
+
+    def test_bad_readings_in_a_fight_join_the_right_mission(self):
+        found = notices((100, "Quest Updated: Vizima Confidential"), (2201, "Quest Updated: ViziaCentil"),
+                        (2203, "Quest Updated: Vizima Confidential"), (2204, "Quest Updated: ViziaConeal"),
+                        (3626, "Quest Updated: Vizima Confidential"))
+        events = mission_events(found)
+        self.assertEqual({e.name for e in events}, {"Vizima Confidential"})
+        self.assertEqual([e.second for e in events], [100, 2201, 3626])     # el de la pelea, una vez
+
+    def test_saved_misreadings_are_tidied_too(self):
+        from shorts_app.domain.notices import tidy_missions
+        saved = [MissionEvent(100, "Vizima Confidential"), MissionEvent(2195, "Suspect: Ramsmeat"),
+                 MissionEvent(2201, "ViziaCentil"), MissionEvent(2203, "Vizima Confidential"),
+                 MissionEvent(2204, "ViziaConeal"), MissionEvent(3626, "Vizima Confidential")]
+        self.assertEqual([(e.second, e.name) for e in tidy_missions(saved)],
+                         [(100, "Vizima Confidential"), (2195, "Suspect: Ramsmeat"),
+                          (2201, "Vizima Confidential"), (3626, "Vizima Confidential")])
+
+    def test_missions_win_over_a_title_read_at_a_scene(self):
+        chapters = [Chapter(0, "🗺️", "Explorando"), Chapter(400, "🎬", "Cinemática", ChapterKind.CINEMATIC),
+                    Chapter(450, "🗺️", "Explorando")]
+        events = [ZoneEvent(100, "Wanted", MISSION), ZoneEvent(401, "Cityguard", TITLE, opening=400),
+                  ZoneEvent(700, "Suspect: Ramsmeat", MISSION), ZoneEvent(900, "Wanted", MISSION)]
+        result, _ = apply_place_names(chapters, events, 1200)
+        self.assertNotIn("Cityguard", [c.title for c in result])
+        self.assertIn((700, "Suspect: Ramsmeat"), [(c.start, c.title) for c in result])
 
     def test_no_repeated_names_no_missions(self):
         # subtítulos «Nombre: frase corta» que no vuelven: nada

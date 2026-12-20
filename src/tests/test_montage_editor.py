@@ -127,7 +127,7 @@ class FakeMontageView:
 
 class FakeMontageSource(MontageSource):
     def __init__(self, pieces): self.result, self.calls, self.deaths_short = pieces, 0, []
-    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=()):
+    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=()):
         self.calls += 1
         return self.deaths_short if options.kind is MontageKind.DEATHS else self.result
 
@@ -759,7 +759,7 @@ class SummaryDeathsTest(unittest.TestCase):
         source = self.source
 
         class Recording(FakeMontageSource):
-            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=()):
+            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=()):
                 seen.append(list(deaths))
                 return source.pieces(video, output_dir, options)
         self.presenter = MontagePresenter(self.view, self.runner, Recording([]), self.prefs, self.shell,
@@ -1065,6 +1065,7 @@ class MenusTest(unittest.TestCase):
         analysis.signals.brightness, analysis.signals.loudness_db = [0.5] * 900, [-30.0] * 900
         analysis.scores.return_value, analysis.dead_runs.return_value = [1.0] * 900, [(5, 8)]
         analysis.boss_deaths.return_value = []
+        analysis.black.return_value = [False] * 900
         with mock.patch.object(source, "_analysis", return_value=analysis), \
                 mock.patch.object(ms, "summary_cuts", return_value=[]) as cuts:
             source.pieces(Path("v.mkv"), None, MontageOptions(kind=MontageKind.SUMMARY), menus=[(300, 340)])

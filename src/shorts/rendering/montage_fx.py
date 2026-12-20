@@ -98,6 +98,9 @@ class PieceSource:
     # Negros ya conocidos (del análisis, desde el principio del trozo): entonces no hace falta
     # volver a leer el trozo para buscarlos. None = no se saben.
     blacks: Optional[Tuple[Tuple[float, float], ...]] = None
+    # Segundo (desde el principio del trozo) que no se puede perder al quitar negros: el golpe,
+    # o el aviso de misión. None = ninguno (se queda el tramo sin negros más largo).
+    keep: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -122,17 +125,21 @@ BLACK_CHECK_SIZE = "320x180"       # tamaño al que la GPU entrega los fotograma
 BLACK_MIN_KEEP = 1.0              # s: nunca se deja un trozo más corto que esto
 
 
-def black_trim(duration: float, runs: Sequence[Tuple[float, float]]) -> Tuple[float, float]:
+def black_trim(duration: float, runs: Sequence[Tuple[float, float]],
+               keep: Optional[float] = None) -> Tuple[float, float]:
     """(desde, hasta) del trozo sin pantalla negra: el tramo seguido sin negros más largo.
     Los negros son fundidos de las escenas (entre plano y plano) o el oscurecimiento tras un
     golpe de gracia; en un montaje a cortes parecen un fallo (Rezi lo vio en el resumen).
+    Con `keep`, el tramo que lo contiene aunque sea más corto (Witcher 1: un parpadeo negro de
+    0,4 s partía el trozo y se quedaba la mitad sin el aviso de misión).
     Si lo que queda es muy corto, el trozo entero."""
     edges = [0.0]
     for black_start, black_end in sorted(runs):
         edges += [max(0.0, black_start), min(duration, black_end)]
     edges.append(duration)
     parts = [(edges[k], edges[k + 1]) for k in range(0, len(edges), 2) if edges[k + 1] > edges[k]]
-    start, end = max(parts, key=lambda p: p[1] - p[0], default=(0.0, duration))
+    holding = [p for p in parts if keep is not None and p[0] <= keep < p[1]]
+    start, end = max(holding or parts, key=lambda p: p[1] - p[0], default=(0.0, duration))
     if end - start < BLACK_MIN_KEEP:
         return 0.0, duration
     return round(start, 3), round(end, 3)
@@ -507,14 +514,14 @@ class MontageComposer:
             part = parts[i]
             duration = part.length if part.length is not None else self._ffmpeg.probe_duration(part.path)
             if part.blacks is not None:          # ya los midió el análisis: nada que leer
-                cuts[i] = black_trim(duration, part.blacks)
+                cuts[i] = black_trim(duration, part.blacks, part.keep)
                 return
             with self._decoder(part) as decoder:
                 # La GPU entrega ya los fotogramas en pequeño: para ver negros sobra (y bajar los
                 # fotogramas enteros de la tarjeta cuesta más que decodificarlos).
                 small = [*decoder, "-resize", BLACK_CHECK_SIZE] if decoder else []
                 runs = self._ffmpeg.black_runs(part.path, start=part.start, length=part.length, decoder=small)
-            cuts[i] = black_trim(duration, runs)
+            cuts[i] = black_trim(duration, runs, part.keep)
 
         self._run_all("Quitando negros", check, len(parts))
         return cuts
