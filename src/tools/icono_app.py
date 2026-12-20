@@ -4,7 +4,7 @@ Uso (desde src/):
     py tools/icono_app.py
 
 Lo dibuja con Pillow y numpy (al doble de tamaño y reducido, para bordes suaves) y escribe en
-`shorts_app/ui/resources/app/` el `icono.png` (1024 px) y el `icono.ico` (16 a 256 px) que usan
+`shorts_app/ui/resources/app/` el `icono.png` (1024 px) y el `gameplay-studio.ico` (16 a 256 px) que usan
 la ventana, la barra de tareas, el acceso directo y el .exe. Elegido por Rezi el 20 dic.
 """
 from __future__ import annotations
@@ -124,8 +124,8 @@ def main() -> int:
     img.putalpha(ImageChops.multiply(img.getchannel("A"), rounded))
     icon = img.resize((1024, 1024), Image.LANCZOS)
     icon.save(FOLDER / "icono.png")
-    icon.save(FOLDER / "icono.ico", sizes=[(s, s) for s in ICO_SIZES])
-    print(f"Listo: {FOLDER / 'icono.png'} y icono.ico")
+    icon.save(FOLDER / "gameplay-studio.ico", sizes=[(s, s) for s in ICO_SIZES])
+    print(f"Listo: {FOLDER / 'icono.png'} y gameplay-studio.ico")
     return 0
 
 

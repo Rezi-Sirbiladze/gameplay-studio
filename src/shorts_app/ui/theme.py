@@ -25,7 +25,7 @@ _ICONS = RESOURCES / "icons"
 _QSS_ICONS = _ICONS / "qss"          # ya coloreados: la hoja de estilos no sabe de currentColor
 _QSS_ICONS_MARK = "@ICONS@"
 _FONTS = RESOURCES / "fonts"
-APP_ICON = RESOURCES / "app" / "icono.ico"   # se dibuja con tools/icono_app.py
+APP_ICON = RESOURCES / "app" / "gameplay-studio.ico"   # se dibuja con tools/icono_app.py
 APP_NAME = "Gameplay Studio"
 
 BODY_FAMILY = "Barlow"

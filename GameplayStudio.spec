@@ -24,7 +24,7 @@ exe = EXE(
     a.scripts,
     exclude_binaries=True,
     name="GameplayStudio",
-    icon="src/shorts_app/ui/resources/app/icono.ico",   # el del .exe en el Explorador y accesos directos
+    icon="src/shorts_app/ui/resources/app/gameplay-studio.ico",   # el del .exe en el Explorador y accesos directos
     console=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="GameplayStudio")

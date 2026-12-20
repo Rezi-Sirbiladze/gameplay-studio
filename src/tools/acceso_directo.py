@@ -17,7 +17,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 ROOT = SRC.parent
-ICON = SRC / "shorts_app" / "ui" / "resources" / "app" / "icono.ico"
+ICON = SRC / "shorts_app" / "ui" / "resources" / "app" / "gameplay-studio.ico"
 EXE = ROOT / "dist" / "GameplayStudio" / "GameplayStudio.exe"
 NAME = "Gameplay Studio"
 
