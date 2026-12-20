@@ -335,6 +335,17 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   Cada pantalla va dentro de un scroll; mínimo 460 × 380.
 - Acceso directo con icono a `pythonw -m shorts_app` (siempre al día) y .exe con icono.
 
+## App 0.70.0 — Witcher 1 por misiones (20 dic)
+- Rezi: los avisos «Quest Updated/New Quest» marcan los momentos importantes; el nombre de zona
+  sale en la pantalla de carga, abajo a la izquierda. Capturas suyas en el proyecto.
+- OCR a 960 px lee bien los avisos (a 640 no). Leyendo las cajas pequeñas nuevas mientras se
+  buscan los carteles de zona: 6 avisos de misión (A Mysterious Tower, Wanted, The Crown Witness
+  ×2, Suspect: Ramsmeat, Vizima Confidential) → 5 capítulos. La lectura de zonas tardó 33 min
+  en 1 h de vídeo (se guarda en caché).
+- Problemas vistos y resueltos: erratas («Udated», «Winess») → se juntan por parecido; el diario
+  («New entry in Journal: Characters - Thaler») también repite nombres → regla del catálogo;
+  menús de pausa en pantalla quieta → como mucho 2 textos en ese segundo.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

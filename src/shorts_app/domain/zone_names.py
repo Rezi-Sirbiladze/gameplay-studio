@@ -65,6 +65,8 @@ NOISY_ZONES_PER_HOUR = 12   # más carteles de zona que esto por hora de explora
 
 ZONE = "zona"
 TITLE = "titulo"
+LOADING = "carga"           # nombre leído en una pantalla de carga (`domain.notices`): más fiable
+MISSION = "mision"          # aviso de misión (`domain.notices`): un capítulo por misión
 ZONE_ICON = DEFAULTS[ChapterKind.EXPLORE][0]
 CINEMATIC_ICON, CINEMATIC_TITLE = DEFAULTS[ChapterKind.CINEMATIC]
 MIN_YOUTUBE = 10            # s: YouTube no acepta capítulos más cortos
@@ -104,18 +106,23 @@ class BoxMemory:
     STABLE_HITS = 3
     SAME_PLACE = 0.02           # fracción de la imagen: misma caja si los bordes se mueven menos
 
-    def __init__(self) -> None:
+    def __init__(self, min_height: float = MIN_HEIGHT) -> None:
         self._past: List[List[Tuple[float, float, float, float]]] = []
+        self._min_height = min_height
 
     def worth_reading(self, boxes: Sequence[TextLine], width: float, height: float) -> bool:
         """Filtro rápido con las cajas SIN leer: ¿hay una caja grande que no sea HUD fijo?"""
+        return bool(self.fresh(boxes, width, height)) and len(boxes) <= MAX_BOXES
+
+    def fresh(self, boxes: Sequence[TextLine], width: float, height: float) -> List[TextLine]:
+        """Las cajas de al menos `min_height` que no son HUD fijo (aún sin leer)."""
         if width <= 0 or height <= 0:
-            return False
-        big = [(b.left / width, b.top / height, b.right / width, b.bottom / height)
-               for b in boxes if _title_geometry(b, width, height)]
-        fresh = [box for box in big if sum(self._seen(box, past) for past in self._past) < self.STABLE_HITS]
+            return []
+        tall = [b for b in boxes if _title_geometry(b, width, height, self._min_height)]
+        big = [(b.left / width, b.top / height, b.right / width, b.bottom / height) for b in tall]
+        fresh = [b for b, box in zip(tall, big) if sum(self._seen(box, past) for past in self._past) < self.STABLE_HITS]
         self._past = (self._past + [big])[-self.HISTORY:]
-        return bool(fresh) and len(boxes) <= MAX_BOXES
+        return fresh
 
     def _seen(self, box: Tuple[float, float, float, float], frame: Sequence[Tuple[float, float, float, float]]) -> bool:
         return any(all(abs(a - b) <= self.SAME_PLACE for a, b in zip(box, other)) for other in frame)
@@ -225,9 +232,16 @@ def apply_place_names(chapters: Sequence[Chapter], events: Sequence[ZoneEvent], 
                       min_length: int = MIN_CHAPTER) -> Tuple[List[Chapter], List[str]]:
     """Primero los títulos (un capítulo por misión) y luego las zonas en lo que queda, salvo
     que cambien tanto que sean ruido. Devuelve los capítulos y los nombres usados."""
+    from .notices import MissionEvent, apply_missions     # notices importa este módulo
     titles = [e for e in events if e.kind == TITLE]
-    zones = [e for e in events if e.kind != TITLE]
+    loading = [replace(e, kind=ZONE) for e in events if e.kind == LOADING]
+    # Con nombres de pantalla de carga, los demás carteles sueltos sobran (Witcher 1: nombres de
+    # enemigos y objetos que flotan sobre ellos se colaban como zonas).
+    zones = loading or [e for e in events if e.kind == ZONE]
     result, used = _apply_titles(chapters, titles, duration)
+    missions = [MissionEvent(e.second, e.name) for e in events if e.kind == MISSION]
+    result, mission_names = apply_missions(result, missions, duration, min_length)
+    used += [n for n in mission_names if n not in used]
     if _too_many(zones, result, duration):
         return result, used
     result, zone_names = apply_zone_names(result, zones, duration, min_length)
@@ -362,12 +376,12 @@ def _too_many(zones: Sequence[ZoneEvent], chapters: Sequence[Chapter], duration:
     return len(zones) > max(4, NOISY_ZONES_PER_HOUR * explore / 3600)
 
 
-def _title_geometry(line: TextLine, width: float, height: float) -> bool:
+def _title_geometry(line: TextLine, width: float, height: float, min_height: float = MIN_HEIGHT) -> bool:
     if width <= 0 or height <= 0:
         return False
     tall = (line.bottom - line.top) / height
     wide = (line.right - line.left) / width
-    return tall >= MIN_HEIGHT and wide <= MAX_WIDTH
+    return tall >= min_height and wide <= MAX_WIDTH
 
 
 def _static_texts(sightings: Sequence[Sighting], frames_read: int) -> set:

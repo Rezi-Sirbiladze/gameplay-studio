@@ -1,5 +1,17 @@
 # Changelog
 
+## App 0.70.0 — 20 dic 2026 (Witcher 1: capítulos por misión)
+- Avisos de misión: una línea «Cabecera: Nombre» («Quest Updated: The Crown Witness») cuya
+  cabecera tiene algún nombre que vuelve a salir (la misión avanza). Cada aviso de otra misión
+  abre un capítulo «❗ Nombre». No cuentan los catálogos (diario: casi todos los nombres
+  empiezan igual, «Characters - …») ni los subtítulos. Erratas del lector juntadas.
+- Nombres de la pantalla de carga: texto corto con forma de lugar en una pantalla sin HUD que
+  se queda quieta («Dike», «Hairy Bear Inn»). Si los hay, los carteles sueltos (nombres de
+  enemigos y objetos, «Thug», «Parcel Trunk») ya no se usan como zonas.
+- Se leen de paso al buscar los carteles de zona: las cajas de texto pequeñas nuevas (solo el
+  recorte). Witcher 1: 6 avisos, 5 capítulos de misión. Caché de zonas v4 (se vuelve a leer una vez).
+  643 tests.
+
 ## App 0.69.0 — 20 dic 2026 (títulos con «·» y del vídeo en YouTube)
 - Los títulos de los Shorts y del resumen salen de la serie y el número del vídeo completo en
   YouTube («Grand Theft Aero · GTA III #9» → «Resumen · GTA III #9»). En GTA 3 salió

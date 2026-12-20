@@ -323,8 +323,9 @@ class OcrZoneNameReaderTest(unittest.TestCase):
         self.assertEqual([(s, l) for s, l, _ in scan if 300 <= s < 450], [(395, 25)])
         # y esos se miran otra vez decodificando a menudo: los títulos animados duran poco
         self.assertEqual(titles, [(395, 25, False)])
-        # `locate` por defecto lee; aun así solo se leen DOS veces más los fotogramas con cartel
-        self.assertEqual(recognizer.reads, len([1 for s, l, _ in ffmpeg.calls for _ in range(0, int(l), 50)]) + 2)
+        # `locate` por defecto lee; aun así solo se leen DOS veces más los fotogramas con cartel,
+        # y otras dos sus cajas nuevas (avisos y pantallas de carga; el lector real lee solo el recorte)
+        self.assertEqual(recognizer.reads, len([1 for s, l, _ in ffmpeg.calls for _ in range(0, int(l), 50)]) + 4)
 
     def test_far_apart_keyframes_sample_by_decoding(self):
         ffmpeg = _FakeFFmpeg(gap=8.0)
