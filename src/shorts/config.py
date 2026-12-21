@@ -65,6 +65,12 @@ class DetectionSettings:
                                            # menús de pausa largos en mitad del combate.
     boss_max_still: float = 0.5            # Más de esta parte del combate con la imagen quieta: no es
                                            # un combate, es un mapa o un menú con un borde de barra.
+    boss_min_hud: float = 0.5              # En un vídeo con HUD, un combate se juega con el HUD a la vista
+                                           # en al menos esta parte de los segundos con barra: menús, tablas
+                                           # y ver jugar a otro (Apex 75: 9 «jefes», ≤ 0,34) no lo son.
+    boss_min_run: int = 15                 # Y con algún rato seguido con barra (huecos cortos aparte) de
+                                           # al menos esto (s): la brújula de Apex parecía una barra a
+                                           # ratos de 12 s que juntos pasaban del mínimo.
     boss_min_part: int = 3                 # Trozo mínimo de combate (s): el final del combate.
     boss_fill_min_part: int = 5            # Trozo mínimo (s) para rellenar hacia atrás: los trozos
                                            # más cortos dan un Short a saltos y suelen ser la
@@ -99,6 +105,7 @@ class DetectionSettings:
     fight_join: int = 30                   # Une tramos de pelea separados por hasta esto (s): la misma pelea.
     fight_min_sharp: int = 15              # Una pelea tiene al menos estos segundos agudos (Witcher: andar
                                            # por la ciudad daba rachas de 6-7 s; las peleas, 30 o más).
+    video_hud_share: float = 0.3           # El vídeo «tiene HUD» si se ve en al menos esta parte de los segundos.
     fight_hud: float = 0.5                 # Jugando = HUD visible por encima de esto (si el vídeo tiene HUD).
     edge_window: int = 4                   # principio ni al final de un Short: se recortan si caen en
                                            # sus primeros o últimos `edge_window` s (cine y acción).
@@ -137,6 +144,22 @@ class DetectionSettings:
     cinematic_max_gap: int = 3
     cinematic_max_duration: int = 60       # Las cinemáticas más largas se parten en trozos de hasta esto.
     cinematic_cut_search: int = 8          # Busca el cambio de plano a ± estos segundos del corte ideal.
+
+
+@dataclass(frozen=True)
+class KillSettings:
+    """Cómo se leen en pantalla tus bajas (ver `analysis.kill_reader`)."""
+
+    block: int = 60                        # Se lee por trozos de esto (s)...
+    block_min_playing: float = 0.2         # ...con al menos esta parte jugando (con el HUD a la vista).
+    probe_blocks: int = 12                 # Primero los más ruidosos: sin una baja ahí, no se sigue.
+    every: float = 2.0                     # Un fotograma cada tanto: el aviso dura 3-4 s.
+    width: int = 1280                      # Ancho al que se lee: el aviso mide un 2,5 % del alto.
+    crop: str = "iw/2:ih*0.36:iw/4:ih*0.49"   # La franja central baja: ahí sale en todos los que lo ponen.
+    workers: int = 5
+    min_hud: float = 0.47                  # Baja tuya = con tu HUD a la vista (media de ±`hud_around` s).
+    hud_around: int = 4                    # Ver jugar a otro da 0,43 y la repetición de cómo caes, 0,24;
+                                           # las tuyas, de 0,51 para arriba (Apex 75, 15 avisos).
 
 
 @dataclass(frozen=True)
@@ -187,6 +210,15 @@ class ScoringSettings:
     fill_when_commented: bool = True       # Vídeo comentado (con exclamaciones): tras los
                                            # `action_clips` mejores, más acción hasta llenar el
                                            # máximo de Shorts (Rezi: «si salen 8 me faltan 2»).
+    # Tus bajas, si el juego las anuncia (`planning.kills`): son lo que de verdad ha pasado.
+    weight_kill: float = 0.6               # Extra por baja en el tramo...
+    kills_full: int = 2                    # ...entero con 2.
+    kill_lead: int = 6                     # La baja cuenta si se ven al menos estos s de antes...
+    kill_tail: int = 3                     # ...y estos de después.
+    kill_hud_gone: float = 0.25            # Sin el HUD (por debajo de esto) es el inventario o la tabla
+                                           # del final: segundos muertos en un Short con bajas.
+    kills_min: int = 3                     # Con al menos estas bajas en el vídeo, un Short de acción
+                                           # tiene que llevar alguna, y se hacen hasta llenar el máximo.
     # Puntuación de cinemáticas y diálogos (0-1): cuál se entiende mejor suelto en un Short.
     scene_weight_context: float = 0.40     # Escena entera (1) > su primer trozo (0,6) > un trozo
                                            # de en medio (0,3): sin el principio no se entiende.
@@ -273,3 +305,4 @@ class Settings:
     selection: SelectionSettings = field(default_factory=SelectionSettings)
     render: RenderSettings = field(default_factory=RenderSettings)
     speech: SpeechSettings = field(default_factory=SpeechSettings)
+    kills: KillSettings = field(default_factory=KillSettings)

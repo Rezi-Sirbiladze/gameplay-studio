@@ -15,7 +15,8 @@ from typing import List, Optional, Tuple
 
 from shorts.ffmpeg import FFmpeg, FFmpegError
 
-from ..domain.deaths import MENU_BOXES, SignMemory, death_seconds, menu_ranges
+from ..domain.deaths import MENU_BOXES, SignMemory, all_deaths, death_seconds, menu_ranges
+from ..domain.matches import lost_seconds, match_results
 from .contracts import DeathReader, TextRecognizer
 from .json_cache import JsonCache, file_identity
 from .zone_name_reader import png_size
@@ -43,11 +44,12 @@ class OcrDeathReader(DeathReader):
     def read(self, video: Path) -> List[int]:
         return self.scan(video)[0]
 
-    def scan(self, video: Path) -> Tuple[List[int], List[Tuple[int, int]]]:
-        """Las muertes y fallos, y los segundos con bastante texto (`(segundo, cajas)`, de paso: ya
-        se buscan las cajas): de ellos salen los menús (`menu_ranges`), sin volver a buscar."""
+    def scan(self, video: Path) -> Tuple[List[int], List[Tuple[int, int]], List[Tuple[float, str]]]:
+        """Las muertes y fallos, los segundos con bastante texto (`(segundo, cajas)`, de paso: ya
+        se buscan las cajas; de ellos salen los menús, `menu_ranges`) y los carteles grandes
+        leídos (de ellos, los resultados de las partidas), sin volver a buscar."""
         if self._recognizer is None:
-            return [], []
+            return [], [], []
         counts: List[Tuple[int, int]] = []     # (segundo, cajas de texto): para los menús
         duration = int(self._ffmpeg.probe_duration(video))
         readings: List[Tuple[float, str]] = []
@@ -71,7 +73,7 @@ class OcrDeathReader(DeathReader):
                         boxes = sorted((found[k] for k in fresh), key=lambda b: (round(b.top / height, 1), b.left))
                         readings.append((second, " ".join(self._recognizer.read_boxes(image, boxes))))
                     image.unlink(missing_ok=True)
-        return death_seconds(readings), [(s, n) for s, n in counts if n >= TEXT_KEEP]
+        return death_seconds(readings), [(s, n) for s, n in counts if n >= TEXT_KEEP], readings
 
     def _sample(self, video: Path, directory: Path, start: int, duration: int) -> List[Tuple[float, Path]]:
         try:
@@ -85,7 +87,8 @@ class CachedDeathReader(DeathReader):
     """Decorador: lo encontrado se guarda en un JSON (vídeo + tamaño); no se repite."""
 
     VERSION = 5     # 2: se leen solo los recortes (encuentra más: gta3 9 a 13:45); 3: y los fallos;
-                    # 4: y los menús; 5: el texto de cada segundo ({"muertes": […], "texto": [[s, cajas]…]})
+                    # 4: y los menús; 5: el texto de cada segundo ({"muertes": […], "texto": [[s, cajas]…]};
+                    # y, desde la 0.72, "carteles": [[s, texto]…]; sin ellos vale igual)
 
     def __init__(self, inner: DeathReader, file: Path) -> None:
         self._inner = inner
@@ -97,7 +100,16 @@ class CachedDeathReader(DeathReader):
 
     def known(self, video: Path) -> Optional[List[int]]:
         key = self._key(video)
-        return [int(s) for s in self._store.get(key)["muertes"]] if self._store.has(key) else None
+        if not self._store.has(key):
+            return None
+        return all_deaths([int(s) for s in self._store.get(key)["muertes"]], self.results(video))
+
+    def signs(self, video: Path) -> List[Tuple[float, str]]:
+        entry = self._store.get(self._key(video)) or {}
+        return [(float(s), str(text)) for s, text in entry.get("carteles", [])]
+
+    def results(self, video: Path) -> List[int]:
+        return lost_seconds(match_results(self.signs(video)))
 
     def menus(self, video: Path) -> List[Tuple[int, int]]:
         key = self._key(video)
@@ -109,9 +121,11 @@ class CachedDeathReader(DeathReader):
         found = self.known(video)
         if found is None:
             scan = getattr(self._inner, "scan", None)
-            found, text = scan(video) if scan else (self._inner.read(video), [])
-            self._store.put(self._key(video), {"muertes": found, "texto": [list(t) for t in text]})
+            deaths, text, signs = scan(video) if scan else (self._inner.read(video), [], [])
+            self._store.put(self._key(video), {"muertes": deaths, "texto": [list(t) for t in text],
+                                               "carteles": [[s, line] for s, line in signs if line.strip()]})
             self._store.save()
+            found = self.known(video) or []
         return found
 
     def _key(self, video: Path) -> str:

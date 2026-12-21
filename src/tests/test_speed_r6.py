@@ -222,11 +222,11 @@ class LongestFirstTest(unittest.TestCase):
                                 scoring=ScoringSettings(), render=dataclasses.replace(RenderSettings(), workers=1,
                                                                                       encoder="libx264"))
             pipeline = ShortsPipeline(settings, ffmpeg=mock.Mock(), log=lambda line: None)
-            pipeline._signals_for = lambda video: mock.Mock(duration=0, voice_track=-1)
+            pipeline._signals_for = lambda video: mock.Mock(duration=0, voice_track=-1, hud=[])
             pipeline._planner = mock.Mock(plan=mock.Mock(return_value=clips))
             pipeline._renderer = mock.Mock(encoder=mock.Mock())
             pipeline._renderer.encoder.name = "libx264"
-            pipeline._renderer.render.side_effect = lambda video, clip, output, *subtitles: started.append(clip.duration)
+            pipeline._renderer.render.side_effect = lambda video, clip, output, *subtitles, **audio: started.append(clip.duration)
             records = pipeline.run([Path("v.mkv")])
         self.assertEqual(started, [60, 30, 10])
         self.assertEqual([r.clip.start for r in records], [0, 100, 300])

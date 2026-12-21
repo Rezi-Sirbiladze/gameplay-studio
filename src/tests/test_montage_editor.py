@@ -127,7 +127,7 @@ class FakeMontageView:
 
 class FakeMontageSource(MontageSource):
     def __init__(self, pieces): self.result, self.calls, self.deaths_short = pieces, 0, []
-    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=()):
+    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=()):
         self.calls += 1
         return self.deaths_short if options.kind is MontageKind.DEATHS else self.result
 
@@ -737,6 +737,7 @@ class FakeDeaths:
     def __init__(self): self.found, self.reads = None, 0
     def known(self, video): return self.found
     def menus(self, video): return []
+    def results(self, video): return []
     def read(self, video):
         self.reads += 1
         self.found = [50]
@@ -759,7 +760,7 @@ class SummaryDeathsTest(unittest.TestCase):
         source = self.source
 
         class Recording(FakeMontageSource):
-            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=()):
+            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=()):
                 seen.append(list(deaths))
                 return source.pieces(video, output_dir, options)
         self.presenter = MontagePresenter(self.view, self.runner, Recording([]), self.prefs, self.shell,
@@ -914,7 +915,7 @@ class DeathsShortTest(MontagePresenterTest):
         from shorts_app.domain.deaths import deaths_short
         dead = [False] * 1000
         dead[185] = True                                     # gta3 9: carga tras «Mission failed» (3:04)
-        self.assertEqual([(p.start, p.end) for p in deaths_short([184, 500], 1000, dead)], [(181, 185), (497, 502)])
+        self.assertEqual([(p.start, p.end) for p in deaths_short([184, 500], 1000, dead)], [(177, 185), (493, 502)])
 
     def test_fits_in_a_minute(self):
         from shorts_app.domain.deaths import SHORT_MAX, deaths_short
@@ -934,6 +935,7 @@ class MultiPartShortsTest(unittest.TestCase):
                                     parts=((10, 15), (285, 290)))
         source = ms.SignalsMontageSource(lambda out, video: [long_short])
         analysis = mock.Mock(scenes=[(100, 140, "cine")])
+        analysis.signals.hud = []
         analysis.scores.return_value, analysis.dead_runs.return_value = [1.0] * 300, []
         with mock.patch.object(source, "_analysis", return_value=analysis), \
                 mock.patch.object(source, "_exclaimed", return_value=[False] * 300), \
@@ -1023,6 +1025,7 @@ class TooFewFailsTest(unittest.TestCase):
         from shorts_app.services import montage_source as ms
         source = ms.SignalsMontageSource(lambda out, video: [])
         analysis = mock.Mock(dead=[False] * 900)
+        analysis.signals.hud = []
         analysis.scores.return_value, analysis.dead_runs.return_value = [1.0] * 900, []
         analysis.boss_deaths.return_value = []
         with mock.patch.object(source, "_analysis", return_value=analysis):
@@ -1047,14 +1050,15 @@ class MenusTest(unittest.TestCase):
             available = True
             def known(self, video): return None
             def read(self, video): raise AssertionError("debe usar scan")
-            def scan(self, video): return [40], [(100, 30), (103, 25), (400, 7)]
+            def scan(self, video): return [40], [(100, 30), (103, 25), (400, 7)], [(40.0, "wasted"), (300.0, "PLACED #6"), (500.0, "PLACED #1")]
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "v.mkv"
             video.write_bytes(b"x")
             reader = CachedDeathReader(Scanner(), Path(tmp) / "m.json")
-            self.assertEqual((reader.menus(video), reader.read(video)), ([], [40]))
+            self.assertEqual((reader.menus(video), reader.read(video)), ([], [40, 300]))   # quedar 6.º también es un fail
             again = CachedDeathReader(Scanner(), Path(tmp) / "m.json")
-            self.assertEqual((again.known(video), again.menus(video)), ([40], [(98, 106)]))
+            self.assertEqual((again.known(video), again.menus(video)), ([40, 300], [(98, 106)]))
+            self.assertEqual(again.results(video), [300])
 
     def test_the_summary_skips_menus(self):
         from unittest import mock
@@ -1062,6 +1066,7 @@ class MenusTest(unittest.TestCase):
         from shorts_app.services import montage_source as ms
         source = ms.SignalsMontageSource(lambda out, video: [])
         analysis = mock.Mock(dead=[False] * 900, scenes=[], bosses=[])
+        analysis.signals.hud = []
         analysis.signals.brightness, analysis.signals.loudness_db = [0.5] * 900, [-30.0] * 900
         analysis.scores.return_value, analysis.dead_runs.return_value = [1.0] * 900, [(5, 8)]
         analysis.boss_deaths.return_value = []
@@ -1101,8 +1106,9 @@ class OcrScanTest(unittest.TestCase):
                     return [TextLine("", 1.0, 10 * k, 10 * k + 8, 10, 100) for k in range(20)]
                 return []
             def read_boxes(self, image, boxes): return ["wasted"]
-        deaths, menus = OcrDeathReader(Recognizer(), Ffmpeg()).scan(Path("v.mkv"))   # menus: el texto
+        deaths, menus, signs = OcrDeathReader(Recognizer(), Ffmpeg()).scan(Path("v.mkv"))   # menus: el texto
         self.assertEqual((deaths, menus), ([5], [(12, 20), (13, 20)]))
+        self.assertIn((5.0, "wasted"), signs)
 
 
 class OutroTest(unittest.TestCase):

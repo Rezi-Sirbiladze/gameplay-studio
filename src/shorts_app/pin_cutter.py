@@ -30,7 +30,7 @@ from shorts.sources import clip_name
 from .domain import SEARCH_SECONDS, PinOptions, PinSignals, PlannedPin, format_hms, merge_segments, pins_outside, plan_pins
 from .services.cut_registry import CutRegistry, clip_signature
 from .services.report_reader import PINS_REPORT_NAME
-from .services.signals_lookup import find_signals
+from .services.signals_lookup import audio_track_for, find_signals
 
 PIN_KIND = "pin"
 
@@ -110,6 +110,7 @@ def _render_all(renderer: ClipRenderer, args: argparse.Namespace,
         _reuse_previous_cuts(registry, jobs)
     pending = [job for job in jobs if args.rehacer or not registry.is_done(job[1].name, job[2])]
     lock = threading.Lock()
+    track = audio_track_for(args.video, args.salida)
 
     words = saved_words(args.salida, args.video) if getattr(args, "subtitulos", False) else []
 
@@ -122,7 +123,7 @@ def _render_all(renderer: ClipRenderer, args: argparse.Namespace,
         try:
             subtitles = (clip_subtitles(words, clip.segments, RenderSettings().width, RenderSettings().height)
                          if words else "")
-            renderer.render(args.video, clip, output, subtitles)   # atómico: ver ClipRenderer
+            renderer.render(args.video, clip, output, subtitles, audio_track=track)   # atómico: ver ClipRenderer
         except (FFmpegError, OSError) as exc:
             with lock:
                 print(f"  ERROR en {output.name}: {exc}")

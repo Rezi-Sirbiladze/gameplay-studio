@@ -367,6 +367,23 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   derrapes y la misión del avión bajo la lluvia. La lluvia fuerte también suena aguda: en GTA
   añade alguna jugada de conducción al resumen (no es un fallo grave; vigilar).
 
+## Motor 3.27.0 / App 0.72.0 — Apex Legends, un juego por partidas (21 dic)
+- `apex 75` (93 min): la primera pasada daba 9 jefes y 1 acción, y los 10 eran malos: menús,
+  tablas, ver jugar a un compañero. El volumen no dice si has hecho algo en un juego de disparos.
+- Bajas: el juego las escribe bajo la mira («KNOCKED DOWN Fulano +150»). Lectura de control de
+  todo el vídeo: 15 tuyas y 2 ajenas (la repetición de cómo caes, mirar a otro). El lector del
+  motor encuentra las 15 y ninguna ajena, en 13 min (una vez por vídeo).
+- Lo ajeno se separa por el HUD (media de ±4 s): 0,24 y 0,43 frente a 0,51 o más en las tuyas.
+- Jefes: 8 falsos fuera por no verse el HUD; el último era la brújula, que parecía una barra a ratos
+  de 12 s: ahora hace falta un rato seguido de 15 s (`boss_min_run`).
+- Partidas: 8 de 8 (modo, mapa) y 6 de 6 resultados; las otras dos se dejaron a medias.
+- La pista del micro tenía dos vídeos de YouTube en inglés (20:59-23:52 y 26:19-29:34): se
+  transcribía como tu voz. Tu voz suena a lo largo del vídeo, no en dos ratos.
+- Resumen: el relleno (correr, elegir personaje) sobraba; con bajas hay menos (1 cada 3 min) y no
+  sale nada sin tu HUD. De 9:59 a 6:57.
+- NTE (`nte 1`, vuelto a analizar): los mismos 4 jefes con y sin las reglas nuevas (el HUD se ve en el
+  97-99 % de los segundos con barra; en Apex, 34 % como mucho). Sin avisos de bajas: 1:33 y no sigue.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

@@ -335,11 +335,13 @@ def trim_dark(piece: MontagePiece, dark: Sequence[bool], shortest: int = 2) -> M
 # en actos y cada acto se cuenta entero antes de pasar al siguiente, siempre en orden:
 # su cinemática (unos 7 s, sin partir frases), después sus mejores momentos y, si hay jefe,
 # el combate. Sin cortes de 2 s «que no se entiende nada»: de 5 a 7 s.
+INTRO_SEARCH = EDGE * 3        # s del principio donde buscar la presentación
 INTRO_CUT = 8                  # s de la presentación (el principio del vídeo)
 ACT_SCENE_CUT = 7              # s de la cinemática que abre un acto
 ACT_SCENE_MAX = 9              # …hasta acabar la frase
 SCRIPT_PLAY_MIN, SCRIPT_PLAY_MAX = 5, 7
 ACT_SECONDS_PER_PLAY = 75      # un momento por cada tanto de acto…
+KILLS_SECONDS_PER_PLAY = 180   # …o por este si el juego anuncia tus bajas: esas ya son lo bueno
 ACT_MAX_PLAYS = 10             # …y como mucho estos
 SCRIPT_GAP = 15                # s entre dos momentos del mismo acto
 
@@ -348,7 +350,7 @@ def scripted_summary(scores: Sequence[float], loudness: Sequence[float], zones: 
                      bosses: Sequence[BossFight], boss_spans: Sequence[Range], scenes: Sequence[Tuple[int, int, str]],
                      blocked: Sequence[Range], chapters: Sequence[int], dark: Sequence[bool] = (),
                      featured: Sequence[Range] = (), fights: Sequence[Range] = (),
-                     notices: Sequence[int] = ()) -> List[MontagePiece]:
+                     notices: Sequence[int] = (), kills: Sequence[int] = ()) -> List[MontagePiece]:
     """El resumen por actos. `chapters`: dónde empieza cada capítulo (segundos). Todo en orden
     de vídeo; cada acto: su escena de apertura, sus mejores momentos y sus jefes.
     `featured`: los Shorts de acción (y pines) del vídeo: entran enteros, siempre, en
@@ -356,7 +358,8 @@ def scripted_summary(scores: Sequence[float], loudness: Sequence[float], zones: 
     `fights`: las peleas (por el sonido): todas salen, con una jugada o más si son largas.
     `notices`: avisos de misión (aceptada, actualizada, terminada): todos salen unos segundos;
     el que abre un capítulo abre su acto (Rezi, 20 dic: «¿están todas las peleas y todos los
-    momentos de adquirir/actualizar/terminar las misiones?»)."""
+    momentos de adquirir/actualizar/terminar las misiones?»).
+    `kills`: tus bajas (si el juego las anuncia): todas salen, desde unos segundos antes."""
     total = len(scores)
     # Cada cinemática abre un acto aunque su capítulo no se haya separado (una misión sin título
     # leído, gta3 9 a 1:25:03); las conversaciones no.
@@ -379,13 +382,15 @@ def scripted_summary(scores: Sequence[float], loudness: Sequence[float], zones: 
             if low <= fight.span[0] < high:
                 act.extend(p for p in boss_plays(scores, loudness, fight, SCRIPT_PLAY_MAX, dark)
                            if not _touches((p.start, p.end), [(q.start, q.end) for q in shorts]))
-        brawls = _fight_plays(scores, [f for f in fights if low <= f[0] < high],
-                              [(q.start, q.end) for q in act if q.kind != "cine"], not_plays)
+        brawls = _kill_plays(scores, [k for k in kills if low <= k < high], [(q.start, q.end) for q in act], blocked)
         act.extend(brawls)
+        brawls += _fight_plays(scores, [f for f in fights if low <= f[0] < high],
+                              [(q.start, q.end) for q in act if q.kind != "cine"], not_plays)
+        act.extend(p for p in brawls if p not in act)
         taken = [*not_plays, *((p.start - SCRIPT_GAP, p.end + SCRIPT_GAP) for p in (*shorts, *brawls))]
         room = [part for a, b, _ in zones if low <= a and b <= high
                 for part in subtract([(a, b)], taken) if part[1] - part[0] >= SCRIPT_PLAY_MIN]
-        count = max(0, min(ACT_MAX_PLAYS, max(1, (high - low) // ACT_SECONDS_PER_PLAY)) - len(shorts) - len(brawls))
+        count = max(0, min(ACT_MAX_PLAYS, max(1, (high - low) // (KILLS_SECONDS_PER_PLAY if kills else ACT_SECONDS_PER_PLAY))) - len(shorts) - len(brawls))
         for hit in hit_seconds(scores, room, count, SCRIPT_GAP, cut=SCRIPT_PLAY_MIN):
             run = next(r for r in room if r[0] <= hit < r[1])
             a, b = play_around(scores, hit, run, SCRIPT_PLAY_MAX)
@@ -406,6 +411,31 @@ NOTICE_BEFORE = 1             # s antes del aviso (que se vea aparecer)
 NOTICE_SECONDS = 5            # s del aviso en pantalla en el resumen (se lee el nombre de la misión)
 FIGHT_PLAY_EVERY = 60         # s de pelea por jugada: una pelea larga sale con varias
 FIGHT_MAX_PLAYS = 4
+
+
+KILL_BEFORE, KILL_AFTER = 5, 2   # s de cada baja en el resumen
+KILL_JOIN = 8                    # s: bajas más cerca que esto van en el mismo trozo
+KILL_PIECE_MAX = 20
+
+
+def _kill_plays(scores: Sequence[float], kills: Sequence[int], shown: Sequence[Range],
+                blocked: Sequence[Range]) -> List[MontagePiece]:
+    """Un trozo por baja que no sale ya; las seguidas, juntas."""
+    groups: List[List[int]] = []
+    for kill in sorted(k for k in kills if not _touches((k, k + 1), [*shown, *blocked])):
+        if groups and kill - groups[-1][-1] <= KILL_JOIN and kill - groups[-1][0] <= KILL_PIECE_MAX - KILL_BEFORE:
+            groups[-1].append(kill)
+        else:
+            groups.append([kill])
+    plays = []
+    for group in groups:
+        start, end = max(0, group[0] - KILL_BEFORE), min(len(scores), group[-1] + 1 + KILL_AFTER)
+        for a, b in shown:                     # sin repetir lo que ya sale en un Short
+            if a < end and start < b:
+                start, end = (b, end) if b <= group[0] else (start, a)
+        if end - start >= SCRIPT_PLAY_MIN:
+            plays.append(MontagePiece(start, end, "accion", round(max(0.0, scores[group[-1]]), 1), peak=group[-1]))
+    return plays
 
 
 def _fight_plays(scores: Sequence[float], fights: Sequence[Range], shown: Sequence[Range],
@@ -500,7 +530,7 @@ def _intro(loudness: Sequence[float], scenes: Sequence[Tuple[int, int, str]], bl
            dark: Sequence[bool], total: int) -> List[MontagePiece]:
     """La presentación: los primeros segundos con imagen (sin negro ni menús), acabando en una
     pausa de la voz. Nada si el vídeo empieza con una cinemática (ya abre el primer acto)."""
-    first = next((s for s in range(min(total, EDGE * 3)) if not _is(dark, s)
+    first = next((s for s in range(min(total, INTRO_SEARCH)) if not _is(dark, s)
                   and not _touches((s, s + 1), blocked)), None)
     if first is None or any(a <= first + INTRO_CUT and first < b for a, b, _ in scenes):
         return []

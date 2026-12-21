@@ -90,18 +90,21 @@ def all_deaths(*sources: Iterable[int]) -> List[int]:
     return deaths
 
 
+RESULT_BEFORE = 10         # s antes del cartel de perder una partida: primero caes y luego lo dice (4-8 s)
 SHORT_BEFORE, SHORT_AFTER = 3, 2   # s de cada una en el Short de muertes: el golpe y 2 s de cartel
+SHORT_BEFORE_MAX = 7               # …y si son pocas, más de lo de antes (Apex 75: seis partidas)
 SHORT_MAX = 59                     # s: un Short
 
 
 def deaths_short(deaths: Sequence[int], total: int, dead: Sequence[bool] = ()) -> List[MontagePiece]:
-    """El Short de muertes: todas seguidas, 5 s cada una; si no caben en un minuto, repartidas
+    """El Short de muertes: todas seguidas, 5-9 s cada una; si no caben en un minuto, repartidas
     por todo el vídeo (las primeras, las del medio y las últimas). Cada una se corta antes de
     una pantalla muerta (`dead`: GTA 3 carga la partida justo después de «Mission failed»)."""
     def end_of(t: int) -> int:
         end = min(total, t + SHORT_AFTER)
         return next((s for s in range(t + 1, end) if s < len(dead) and dead[s]), end)
-    pieces = [MontagePiece(max(0, t - SHORT_BEFORE), end_of(t), DEATH_KIND, peak=t) for t in sorted(deaths)]
+    lead = max(SHORT_BEFORE, min(SHORT_BEFORE_MAX, SHORT_MAX // max(1, len(deaths)) - SHORT_AFTER))
+    pieces = [MontagePiece(max(0, t - lead), end_of(t), DEATH_KIND, peak=t) for t in sorted(deaths)]
     room = SHORT_MAX // (SHORT_BEFORE + SHORT_AFTER)
     if len(pieces) > room:
         step = (len(pieces) - 1) / (room - 1)
@@ -109,11 +112,12 @@ def deaths_short(deaths: Sequence[int], total: int, dead: Sequence[bool] = ()) -
     return pieces
 
 
-def death_pieces(deaths: Sequence[int], total: int) -> List[MontagePiece]:
-    """Un trozo por muerte o fallo (lo que pasó justo antes y el cartel), en orden, sin solaparse."""
+def death_pieces(deaths: Sequence[int], total: int, results: Sequence[int] = ()) -> List[MontagePiece]:
+    """Un trozo por muerte o fallo (lo que pasó justo antes y el cartel), en orden, sin solaparse.
+    `results`: los que son perder una partida, con más de lo de antes."""
     pieces: List[MontagePiece] = []
     for second in sorted(deaths):
-        start, end = max(0, second - DEATH_BEFORE), min(total, second + DEATH_AFTER)
+        start, end = max(0, second - (RESULT_BEFORE if second in results else DEATH_BEFORE)), min(total, second + DEATH_AFTER)
         if pieces and start < pieces[-1].end:
             start = pieces[-1].end
         if end - start >= 3:

@@ -13,8 +13,6 @@ import numpy as np
 
 from ..config import DetectionSettings
 
-HUD_VIDEO_SHARE = 0.3     # el vídeo «tiene HUD» si se ve en al menos esta parte de los segundos
-
 
 def playing_seconds(dead: Sequence[bool], hud: Sequence[float], settings: DetectionSettings,
                     total: int) -> List[bool]:
@@ -24,7 +22,7 @@ def playing_seconds(dead: Sequence[bool], hud: Sequence[float], settings: Detect
     if hud:
         shown = np.zeros(total)
         shown[:min(total, len(hud))] = np.asarray(hud[:total], dtype=float)
-        if (shown > settings.fight_hud).mean() >= HUD_VIDEO_SHARE:
+        if (shown > settings.fight_hud).mean() >= settings.video_hud_share:
             alive &= shown > settings.fight_hud
     return alive.tolist()
 

@@ -42,6 +42,12 @@ def find_black_runs(video: Path, output_dir: Optional[Path]) -> Optional[List[Li
     return None
 
 
+def audio_track_for(video: Path, output_dir: Optional[Path]) -> int:
+    """La pista de audio que llevan los clips de `video` (0 = la mezcla), según su análisis."""
+    found = find_signals(video, output_dir)
+    return found[0].audio_track if found else 0
+
+
 def reuse_analysis(source: Path, output_dir: Path) -> List[str]:
     """Copia a `<salida>/.cache` el análisis que ya exista en otra salida junto al vídeo.
 

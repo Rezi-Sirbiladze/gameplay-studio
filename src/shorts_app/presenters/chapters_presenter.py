@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
 
 from ..domain.boss_names import apply_boss_names, unnamed_fights
+from ..domain.matches import Match, match_chapters
 from ..domain.zone_names import ZoneEvent, apply_place_names, has_unnamed_explore
 from ..domain.chapters import ICONS, Chapter, ChapterKind, VideoChapters, parse_timestamp, rename_boss
-from ..services.contracts import BackgroundTasks, BossNameReader, ChapterDetector, ChapterStore, ZoneNameReader
+from ..services.contracts import BackgroundTasks, BossNameReader, ChapterDetector, ChapterStore, MatchReader, ZoneNameReader
 from .views import ChaptersView
 
 NO_VIDEO = "Elige un vídeo (no una carpeta) en la columna de la izquierda."
@@ -36,13 +37,16 @@ NO_ZONES = "No se vio ningún cartel de zona ni título de misión."
 class ChaptersPresenter:
     def __init__(self, view: ChaptersView, detector: ChapterDetector, store: ChapterStore,
                  player_position: Callable[[], float], names: Optional[BossNameReader] = None,
-                 tasks: Optional[BackgroundTasks] = None, zones: Optional[ZoneNameReader] = None) -> None:
+                 tasks: Optional[BackgroundTasks] = None, zones: Optional[ZoneNameReader] = None,
+                 matches: Optional[MatchReader] = None) -> None:
         self._view = view
         self._detector = detector
         self._store = store
         self._position = player_position      # segundo que se ve en el reproductor (pestaña Pines)
         self._names = names if names is not None and names.available and tasks is not None else None
         self._zones = zones if zones is not None and zones.available and tasks is not None else None
+        self._matches = matches if tasks is not None else None
+        self._by_themselves: Dict[Path, VideoChapters] = {}   # los últimos puestos sin tocar nada a mano
         self._tasks = tasks
         self._video: Optional[Path] = None
         self._output: Optional[Path] = None
@@ -71,6 +75,7 @@ class ChaptersPresenter:
             self._chapters = self._store.load(video) if video else None
             if self._chapters is None and video:
                 self._chapters = self._detector.detect(video, output_dir)
+                self._remember()
         self._show()
         if video and self._chapters is not None and video not in self._names_tried:
             self._names_tried.add(video)
@@ -87,7 +92,14 @@ class ChaptersPresenter:
             self._view.show_error(NO_ANALYSIS)
             return
         self._set(detected)
+        self._remember()
         self._read_names(quiet=True)
+
+    def on_signs_found(self, video: Path) -> None:
+        """Ya se buscaron los carteles y menús del vídeo (lo pide el resumen): si es un juego de
+        partidas, los capítulos son las partidas. Los que hayas tocado a mano no se cambian."""
+        if video == self._video and self._chapters is not None and self._by_themselves.get(video) == self._chapters:
+            self._read_matches([])
 
     def on_read_names(self) -> None:
         self._read_names(quiet=False)
@@ -159,7 +171,10 @@ class ChaptersPresenter:
             return
         chapters, renamed = apply_boss_names(self._chapters.chapters, names or {})
         if renamed:
+            untouched = self._by_themselves.get(video) == self._chapters
             self._set(self._chapters.with_chapters(chapters))
+            if untouched:
+                self._remember()
         missing = unnamed_fights(self._chapters.chapters)
         message = _names_message(names or {}, renamed, missing)
         self._view.show_names(True, False, message)
@@ -168,6 +183,36 @@ class ChaptersPresenter:
     # --- nombres de las zonas (carteles al entrar en un sitio nuevo) ------------------------
     def _read_zones(self, quiet: bool, before: List[str]) -> None:
         """Después de los jefes. `before`: lo que se dijo de los jefes (se sigue enseñando)."""
+        if self._reading or self._video is None or self._chapters is None:
+            return
+        if self._matches is not None and self._by_themselves.get(self._video) == self._chapters:
+            self._read_matches(before, lambda: self._read_place_names(quiet, before))
+        else:
+            self._read_place_names(quiet, before)
+
+    def _read_matches(self, before: List[str], otherwise: Callable[[], None] = lambda: None) -> None:
+        """Un capítulo por partida si el vídeo va por partidas; si no, `otherwise`."""
+        if self._matches is None or self._reading:
+            otherwise()
+            return
+        self._reading = True
+        video, output = self._video, self._output
+
+        def done(matches: Optional[List[Match]], _error: str) -> None:
+            self._reading = False
+            if video != self._video or self._chapters is None:
+                self._view.show_names(True, False, "")
+                return
+            chapters = match_chapters(matches or [])
+            if not chapters or self._by_themselves.get(video) != self._chapters:
+                otherwise()
+                return
+            self._set(self._chapters.with_chapters(chapters))
+            self._remember()
+            self._view.show_names(self._can_read, False, " ".join([*before, f"{len(matches or [])} partidas."]))
+        self._tasks.run(lambda: self._matches.read(video, output), done)
+
+    def _read_place_names(self, quiet: bool, before: List[str]) -> None:
         if self._zones is None or self._reading or self._video is None or self._chapters is None:
             return
         if not has_unnamed_explore(self._chapters.chapters):
@@ -189,7 +234,10 @@ class ChaptersPresenter:
         c = self._chapters
         chapters, used = apply_place_names(c.chapters, events or [], c.duration)
         if used:
+            untouched = self._by_themselves.get(video) == c
             self._set(c.with_chapters(chapters))
+            if untouched:
+                self._remember()
         zones = ("Zonas y misiones: " + ", ".join(used) + ".") if used else NO_ZONES
         self._view.show_names(True, False, " ".join([*before, zones]))
 
@@ -205,6 +253,10 @@ class ChaptersPresenter:
         chapters = list(self._chapters.chapters)
         chapters[index] = replace(chapters[index], **changes)
         self._set(self._chapters.with_chapters(chapters))
+
+    def _remember(self) -> None:
+        if self._video and self._chapters is not None:
+            self._by_themselves[self._video] = self._chapters
 
     def _set(self, chapters: VideoChapters) -> None:
         self._chapters = chapters

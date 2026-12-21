@@ -165,6 +165,9 @@ class VideoAnalyzer:
         roles = audio_roles(tracks)
         if roles.game is not None or roles.voice is not None:
             self._log(audio_summary(roles.game, roles.voice))
+        if roles.foreign is not None:
+            self._log(f"  La pista {roles.foreign + 1} no es tu voz (solo suena en un rato suelto: otro vídeo, música…)"
+                      + (f"; los Shorts llevan solo el juego (pista {roles.output + 1})." if roles.output else "."))
         loudness = tracks[roles.game if roles.game is not None else 0]
         sharp_tracks, _ = merge_tracks([r.sharp for r in results], [lane.length for lane in lanes],
                                        self._tracks, fill=0.0)
@@ -194,6 +197,7 @@ class VideoAnalyzer:
             voice_track=roles.voice if roles.voice is not None else -1,
             blacks=blacks,
             sharp=sharp,
+            audio_track=roles.output,
         )
 
     def _build_frame_analyzers(self) -> List[FrameAnalyzer]:

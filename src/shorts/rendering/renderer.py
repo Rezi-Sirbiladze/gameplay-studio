@@ -51,8 +51,10 @@ class ClipRenderer:
                 self._encoder = choose_encoder(self._s, self._ffmpeg.can_encode)
             return self._encoder
 
-    def render(self, source: Path, clip: Clip, destination: Path, subtitles: str = "") -> None:
-        """`subtitles`: un archivo ASS (texto) que se pone encima del vídeo; "" = sin subtítulos."""
+    def render(self, source: Path, clip: Clip, destination: Path, subtitles: str = "",
+               audio_track: int = 0) -> None:
+        """`audio_track`: la pista de audio que se pone (0 = la mezcla; ver `VideoSignals.audio_track`).
+        `subtitles`: un archivo ASS (texto) que se pone encima del vídeo; "" = sin subtítulos."""
         destination.parent.mkdir(parents=True, exist_ok=True)
         partial = partial_path(destination)
         try:
@@ -62,22 +64,23 @@ class ClipRenderer:
                 with tempfile.TemporaryDirectory(prefix="shorts_subs_") as tmp:
                     (Path(tmp) / SUBTITLE_FILE).write_text(subtitles, encoding="utf-8")
                     shutil.copy(SUBTITLE_FONT, Path(tmp) / SUBTITLE_FONT.name)
-                    self._render_to(source, clip, partial.resolve(), Path(tmp))
+                    self._render_to(source, clip, partial.resolve(), Path(tmp), audio_track)
             else:
-                self._render_to(source, clip, partial)
+                self._render_to(source, clip, partial, audio_track=audio_track)
             os.replace(partial, destination)
         except (FFmpegError, OSError):
             with contextlib.suppress(OSError):
                 partial.unlink(missing_ok=True)   # el temporal propio, a medias: no sirve para nada
             raise
 
-    def _render_to(self, source: Path, clip: Clip, destination: Path, subtitles_dir: Optional[Path] = None) -> None:
+    def _render_to(self, source: Path, clip: Clip, destination: Path, subtitles_dir: Optional[Path] = None,
+                   audio_track: int = 0) -> None:
         with self._gpu_slot() as gpu:
             attempts = self._attempts(source, gpu)
             for number, (encoder, decoder) in enumerate(attempts, start=1):
                 try:
                     command = self._command(source.resolve() if subtitles_dir else source, clip, destination,
-                                            encoder, decoder, subtitled=subtitles_dir is not None)
+                                            encoder, decoder, subtitled=subtitles_dir is not None, audio_track=audio_track)
                     if subtitles_dir is None:
                         self._ffmpeg.run(command)
                     else:
@@ -111,7 +114,8 @@ class ClipRenderer:
         return [primary, (build_encoder(CPU_ENCODER, self._s), [])]  # respaldo: todo en CPU
 
     def _command(self, source: Path, clip: Clip, destination: Path,
-                 encoder: VideoEncoder, decoder: Sequence[str], subtitled: bool = False) -> List[str]:
+                 encoder: VideoEncoder, decoder: Sequence[str], subtitled: bool = False,
+                 audio_track: int = 0) -> List[str]:
         segments = clip.segments
         inputs: List[str] = []
         for start, end in segments:
@@ -122,10 +126,10 @@ class ClipRenderer:
         fades = "afade=t=in:d=0.3,afade=t=out:st={}:d=0.5".format(max(clip.duration - 0.5, 0))
         layout = self._scene_layout if clip.kind in SCENE_KINDS else self._layout
         if len(segments) == 1:
-            graph = layout.video_filter("[0:v]") + f";[0:a:0]{fades}[a]"
+            graph = layout.video_filter("[0:v]") + f";[0:a:{audio_track}]{fades}[a]"
         else:
             # Varios tramos (p. ej. combate sin los menús de pausa): se unen con concat.
-            streams = "".join(f"[{i}:v][{i}:a:0]" for i in range(len(segments)))
+            streams = "".join(f"[{i}:v][{i}:a:{audio_track}]" for i in range(len(segments)))
             graph = (f"{streams}concat=n={len(segments)}:v=1:a=1[cv][ca];"
                      + layout.video_filter("[cv]") + f";[ca]{fades}[a]")
         video = "[v]"
@@ -139,7 +143,7 @@ class ClipRenderer:
             *inputs,
             "-filter_complex", graph,
             "-map", "[vf]" if fade else video,
-            "-map", "[a]",  # solo la 1.ª pista de audio (la mezcla)
+            "-map", "[a]",  # una sola pista de audio (la mezcla, casi siempre)
             *encoder.args(),
             "-c:a", "aac", "-b:a", self._s.audio_bitrate,
             "-movflags", "+faststart",

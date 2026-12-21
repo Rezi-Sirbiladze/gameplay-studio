@@ -72,6 +72,9 @@ SOUND_DB = -50.0          # un segundo por encima de esto «suena»
 GAME_MIN_SOUND = 0.8      # el juego suena casi siempre (GTA 3: 96 % de los segundos)
 VOICE_MIN_SOUND = 0.05    # una voz habla a ratos (Rezi en gta3 9: 38 %); un micro apagado, nunca
 VOICE_MAX_SOUND = 0.8
+VOICE_BLOCK = 300         # s: quien comenta habla a lo largo de todo el vídeo...
+VOICE_MIN_SPREAD = 0.4    # ...en al menos esta parte de los trozos de 5 min. Apex 75: la 3.ª pista eran dos
+                          # vídeos de YouTube puestos entre partidas (3 de 19 trozos), no la voz de Rezi.
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,13 @@ class AudioRoles:
 
     game: Optional[int] = None
     voice: Optional[int] = None
+    foreign: Optional[int] = None      # suena a ratos pero no es quien comenta (un vídeo del navegador)
+
+    @property
+    def output(self) -> int:
+        """La pista que se pone en los Shorts y montajes: la mezcla, salvo que lleve dentro audio
+        ajeno (de otra persona, con derechos) y el juego vaya aparte."""
+        return self.game if self.foreign is not None and self.voice is None and self.game is not None else 0
 
 
 def audio_roles(tracks: Sequence[Sequence[float]]) -> AudioRoles:
@@ -94,5 +104,13 @@ def audio_roles(tracks: Sequence[Sequence[float]]) -> AudioRoles:
     shares = {i: sounding(t) for i, t in enumerate(tracks) if i > 0}
     games = [i for i, share in shares.items() if share >= GAME_MIN_SOUND]
     voices = [i for i, share in shares.items() if VOICE_MIN_SOUND <= share < VOICE_MAX_SOUND]
-    return AudioRoles(game=games[0] if games else None,
-                      voice=min(voices, key=lambda i: shares[i]) if voices else None)
+    voice = min(voices, key=lambda i: shares[i]) if voices else None
+    if voice is not None and _spread(tracks[voice]) < VOICE_MIN_SPREAD:
+        return AudioRoles(game=games[0] if games else None, foreign=voice)
+    return AudioRoles(game=games[0] if games else None, voice=voice)
+
+
+def _spread(track: Sequence[float]) -> float:
+    """En qué parte de los trozos de `VOICE_BLOCK` s suena algo (al menos 3 s)."""
+    blocks = [track[i:i + VOICE_BLOCK] for i in range(0, len(track), VOICE_BLOCK)]
+    return sum(1 for b in blocks if sum(1 for db in b if db > SOUND_DB) >= min(3, len(b))) / max(len(blocks), 1)

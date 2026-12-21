@@ -828,7 +828,7 @@ class FakeRenderer:
         self.rendered: List[str] = []
         self.fail = set(fail)
 
-    def render(self, source, clip, destination, subtitles=""):
+    def render(self, source, clip, destination, subtitles="", audio_track=0):
         if any(destination.name.startswith(Path(f).stem) for f in self.fail):
             raise FFmpegError("roto")
         destination.parent.mkdir(parents=True, exist_ok=True)   # como ClipRenderer

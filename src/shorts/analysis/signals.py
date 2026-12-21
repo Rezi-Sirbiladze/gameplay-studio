@@ -29,6 +29,9 @@ class VideoSignals:
     blacks: Optional[List[List[float]]] = None
     # 0-1 por segundo: parte de la energía del juego que es aguda (choques, golpes: una pelea).
     sharp: List[float] = field(default_factory=list)
+    # Pista de audio de los Shorts y montajes (0 = la mezcla). Solo cambia si la mezcla lleva audio
+    # ajeno y el juego va aparte (`AudioRoles.output`). Opcional: las cachés de antes valen (0).
+    audio_track: int = 0
 
     def to_dict(self) -> Dict:
         return {"version": SIGNALS_VERSION, **asdict(self)}

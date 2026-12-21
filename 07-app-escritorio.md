@@ -221,6 +221,7 @@ shorts_app/
 │   ├── text_reader.py     TextRecognizer con RapidOCR (se importa al usarlo; sin él, no hay lectura)
 │   ├── boss_name_reader.py BossNameReader: análisis guardado + recortes con ffmpeg + OCR + votación
 │   ├── speaker_reader.py  SpeakerReader con OCR + CachedSpeakerReader (decorador, JSON en disco)
+│   ├── match_reader.py     MatchReader: partidas (modo, mapa, resultado) de los carteles ya leídos
 │   ├── zone_name_reader.py ZoneNameReader: fotogramas clave + detector rápido + OCR + caché
 │   ├── frame_grabber.py   varios fotogramas en UNA llamada a ffmpeg (lo usan los dos lectores)
 │   ├── json_cache.py      caché JSON pequeña (lo leído por OCR no se repite al reabrir)

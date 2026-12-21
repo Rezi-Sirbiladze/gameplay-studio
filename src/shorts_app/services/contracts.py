@@ -10,6 +10,7 @@ from ..domain import EngineJob, MomentsOverview, VideoInfo
 from ..domain.boss_names import TextLine
 from ..domain.chapters import VideoChapters
 from ..domain.long_thumbnail import ThumbnailPlan
+from ..domain.matches import Match
 from ..domain.montage import MontageOptions, MontagePiece
 from ..domain.zone_names import ZoneEvent
 from ..domain.publishing import ExistingVideo, PlaylistTarget, PublishDraft, ScheduledVideo, UploadItem, UploadRecord
@@ -85,10 +86,12 @@ class MontageSource(ABC):
     @abstractmethod
     def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
                chapters: Sequence[int] = (), deaths: Sequence[int] = (),
-               menus: Sequence[Tuple[int, int]] = (), notices: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
+               menus: Sequence[Tuple[int, int]] = (), notices: Sequence[int] = (),
+               results: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
         """`chapters`: dónde empieza cada capítulo; el resumen los usa como actos.
         `deaths`: los carteles de muerte o fallo; el resumen los pone en su acto.
-        `notices`: los avisos de misión; el resumen enseña cada uno unos segundos."""
+        `notices`: los avisos de misión; el resumen enseña cada uno unos segundos.
+        `results`: los de `deaths` que son perder una partida (el golpe fue antes)."""
 
 
 class ShortOriginals(ABC):
@@ -246,6 +249,22 @@ class DeathReader(ABC):
     def menus(self, video: Path) -> List[Tuple[int, int]]:
         """Los tramos con menús vistos en la misma búsqueda (rápido; [] si aún no se ha buscado)."""
         return []
+
+    def signs(self, video: Path) -> List[Tuple[float, str]]:
+        """Los carteles grandes leídos en la misma búsqueda, `(segundo, texto)` (rápido)."""
+        return []
+
+    def results(self, video: Path) -> List[int]:
+        """De lo de `known`, lo que es perder una partida: el golpe fue unos segundos antes."""
+        return []
+
+
+class MatchReader(ABC):
+    """Las partidas de un vídeo de un juego en línea ([] si no va por partidas)."""
+
+    @abstractmethod
+    def read(self, video: Path, output_dir: Optional[Path]) -> List[Match]:
+        """Lento la primera vez (lee unos fotogramas): fuera del hilo de la UI."""
 
 
 class BackgroundTasks(ABC):

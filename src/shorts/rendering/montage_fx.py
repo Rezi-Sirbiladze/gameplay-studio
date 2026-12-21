@@ -112,6 +112,7 @@ class Prepare:
     video: str
     fade_in: float = 0.3
     fade_out: float = 0.5
+    audio_track: int = 0      # la pista de audio del original (ver `VideoSignals.audio_track`)
 
     def audio_for(self, duration: float) -> str:
         fade_out = min(self.fade_out, duration / 2)
@@ -299,7 +300,7 @@ def _piece_chains(i: int, duration: float, fx: PieceEffects, width: int, height:
     video_in, audio_in = f"[{i}:v]", f"[{i}:a]"
     if prepare is not None:
         chains.append(f"[{i}:v]{prepare.video}[r{i}v]")
-        chains.append(f"[{i}:a:0]{prepare.audio_for(duration)}[r{i}a]")
+        chains.append(f"[{i}:a:{prepare.audio_track}]{prepare.audio_for(duration)}[r{i}a]")
         video_in, audio_in = f"[r{i}v]", f"[r{i}a]"
     slow = clamp_slow(fx.slow, duration)
     if slow:

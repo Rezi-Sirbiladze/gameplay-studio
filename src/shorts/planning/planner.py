@@ -43,8 +43,10 @@ class ClipPlanner:
         self._scenes = SceneScorer(scoring)
         self._selector = ClipSelector(selection or SelectionSettings())
 
-    def plan(self, signals: VideoSignals, exclaimed: Sequence[bool] = ()) -> List[Clip]:
-        """`exclaimed`: segundos en que dices una palabra de reacción (`speech.exclamation_seconds`)."""
+    def plan(self, signals: VideoSignals, exclaimed: Sequence[bool] = (),
+             kills: Sequence[int] = ()) -> List[Clip]:
+        """`exclaimed`: segundos en que dices una palabra de reacción (`speech.exclamation_seconds`);
+        `kills`: segundos de tus bajas (`planning.kills`)."""
         clips: List[Clip] = []
         dead = self._dead_time.seconds(signals)
         fights = self._events.boss_fights(signals) if signals.boss_bar else []
@@ -74,18 +76,22 @@ class ClipPlanner:
             # La acción no repite un combate de jefe: se evita el combate entero, no solo su clip.
             avoid = clips + [Clip(ClipKind.BOSS, f.start, f.end) for f in fights]
             lit = lit_change(signals.scene, signals.brightness, self._d.dark_reference)
+            if len(kills) >= self._s.kills_min:
+                dead = [d or (t < len(signals.hud) and signals.hud[t] < self._s.kill_hud_gone)
+                        for t, d in enumerate(dead)]
             best = self._action.best(signals.loudness_db, lit, self._s.action_clips, avoid, dead,
                                      signals.cuts, signals.voice_db, exclaimed,
-                                     self._room(clips, exclaimed))
+                                     self._room(clips, exclaimed, kills), kills)
             best = [avoid_cutting_speech(clip, signals.voice_db, self._s.speech_snap, signals.duration)
                     for clip in best]
             clips += [self._dead_time.trim_edges(clip, dead) for clip in best]
         return self._selector.select(clips)
 
-    def _room(self, clips: List[Clip], exclaimed: Sequence[bool]) -> int:
+    def _room(self, clips: List[Clip], exclaimed: Sequence[bool], kills: Sequence[int] = ()) -> int:
         """Huecos que quedan hasta el máximo de Shorts tras jefes, escenas y la acción normal:
-        en un vídeo comentado se llenan con más acción (tus reacciones la hacen fiable)."""
-        if not (self._s.fill_when_commented and any(exclaimed)):
+        en un vídeo comentado se llenan con más acción (tus reacciones la hacen fiable), y en uno
+        con tus bajas también."""
+        if len(kills) < self._s.kills_min and not (self._s.fill_when_commented and any(exclaimed)):
             return 0
         return max(0, self._selector.room(clips) - self._s.action_clips)
 

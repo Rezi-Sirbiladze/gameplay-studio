@@ -31,6 +31,7 @@ from .domain.short_edit import ShortEdit, check
 from .services.report_reader import read_all_clips
 from .services.report_writer import update_clip_times
 from .services.short_backups import ShortBackups
+from .services.signals_lookup import audio_track_for
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -79,7 +80,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         clip = Clip.from_segments(ClipKind.ACTION, edit.segments)
         words = saved_words(args.short.parent, args.video) if args.subtitulos else []
         renderer.render(args.video, clip, args.short,
-                        clip_subtitles(words, clip.segments, settings.width, settings.height) if words else "")
+                        clip_subtitles(words, clip.segments, settings.width, settings.height) if words else "",
+                        audio_track=audio_track_for(args.video, args.short.parent))
     except FFmpegError as exc:
         print(f"\n{exc}", file=sys.stderr)
         return 1

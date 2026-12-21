@@ -24,6 +24,7 @@ from .services.chapter_detector import SignalsChapterDetector
 from .services.background import QtBackgroundTasks
 from .services.boss_name_reader import CachedBossNameReader, OcrBossNameReader
 from .services.death_reader import CachedDeathReader, OcrDeathReader
+from .services.match_reader import OcrMatchReader
 from .services.zone_name_reader import CachedZoneNameReader, OcrZoneNameReader
 from .services.engine_process import QProcessShortsRunner
 from .services.preferences import (JsonChapterStore, JsonPinStore, JsonPreferencesStore, JsonPublishDraftStore,
@@ -153,6 +154,7 @@ def build_app(data_dir: Path) -> App:
         names=CachedBossNameReader(OcrBossNameReader(recognizer), data_dir / "capitulos" / "nombres_leidos.json"),
         tasks=QtBackgroundTasks(),
         zones=zones,
+        matches=OcrMatchReader(recognizer, deaths_reader, data_dir / "capitulos" / "partidas.json"),
     )
     uploads = JsonUploadRegistry(data_dir / UPLOADS_DIR / REGISTRY_FILE)
     publish = PublishPresenter(
@@ -189,6 +191,7 @@ def build_app(data_dir: Path) -> App:
         deaths=deaths_reader,
         tasks=QtBackgroundTasks(),
         notices=zones.notices,              # los avisos de misión ya leídos, unos segundos en el resumen
+        on_scanned=chapters.on_signs_found,    # juego en línea: los capítulos son las partidas
     )
 
     def after_edit(clip: Path) -> None:   # las listas y Publicar leen el informe ya cambiado

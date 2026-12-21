@@ -43,7 +43,7 @@ from shorts.speech import clip_subtitles, saved_words
 from .cli_types import piece_range
 from .services.report_reader import DEATHS_REPORT_NAME
 from .services.report_writer import write_deaths_report
-from .services.signals_lookup import find_black_runs
+from .services.signals_lookup import audio_track_for, find_black_runs
 from .domain import format_hms
 from .domain.montage import DEFAULT_HEIGHT, HEIGHTS, MontageKind, MontagePiece, montage_description
 from .domain.montage_style import plan_effects, style_for
@@ -111,7 +111,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             starts = _compose(ffmpeg, renderer, settings, style, args.titulo, args.video, ranges, destination,
                               work_dir)
         if starts is None:
-            parts = _render_pieces(renderer, args.video, ranges, work_dir, settings.workers)
+            parts = _render_pieces(renderer, args.video, ranges, work_dir, settings.workers,
+                                   audio_track_for(args.video, args.salida))
             if not parts:
                 print("\nERROR: no se pudo codificar ningún trozo.", file=sys.stderr)
                 return 1
@@ -148,7 +149,8 @@ def _deaths_short(ffmpeg: FFmpeg, args: argparse.Namespace, pieces: List[Piece],
     clip = Clip.from_segments(ClipKind.ACTION, [(p.start, p.end) for p in pieces])
     words = saved_words(destination.parent, args.video)
     renderer.render(args.video, clip, destination,
-                    clip_subtitles(words, clip.segments, render.width, render.height) if words else "")
+                    clip_subtitles(words, clip.segments, render.width, render.height) if words else "",
+                    audio_track=audio_track_for(args.video, destination.parent))
     print(f"  {format_hms(clip.start)} ({clip.duration} s) -> {destination.name}")
     try:
         write_deaths_report(destination.parent, args.video.name, destination.name, clip.segments)
@@ -176,7 +178,7 @@ def _compose(ffmpeg: FFmpeg, renderer: ClipRenderer, settings: RenderSettings, s
                            None if blacks is None else tuple(runs_inside(blacks, piece.start, piece.end - piece.start, pad)),
                            keep=piece.peak - piece.start + 0.5 if piece.start <= piece.peak < piece.end else None)
                for piece in pieces]
-    prepare = Prepare(HorizontalLayout(settings).chain())
+    prepare = Prepare(HorizontalLayout(settings).chain(), audio_track=audio_track_for(video, destination.parent))
     print(f"  Montando {len(pieces)} trozos: transiciones, rótulos y color…")
     composer = MontageComposer(ffmpeg, renderer.encoder, workers=settings.workers, say=_say, prepare=prepare,
                                gpu_slots=settings.gpu_decode_slots, transition_workers=settings.transition_workers)
@@ -218,7 +220,7 @@ def inside_video(pieces: List[Piece], duration: int) -> List[Piece]:
 
 
 def _render_pieces(renderer: ClipRenderer, video: Path, ranges: List[Piece], work_dir: Path,
-                   workers: int) -> List[Tuple[Path, Piece]]:
+                   workers: int, audio_track: int = 0) -> List[Tuple[Path, Piece]]:
     """Codifica cada trozo (varios a la vez). Uno que falla se avisa y el montaje sigue sin él."""
     lock = threading.Lock()
     print(f"  Codificador: {renderer.encoder.name}")
@@ -228,7 +230,7 @@ def _render_pieces(renderer: ClipRenderer, video: Path, ranges: List[Piece], wor
         start, end = piece.start, piece.end
         output = work_dir / f"{number:03d}.mp4"
         try:
-            renderer.render(video, Clip(ClipKind.ACTION, start, end), output)
+            renderer.render(video, Clip(ClipKind.ACTION, start, end), output, audio_track=audio_track)
         except (FFmpegError, OSError) as exc:
             with lock:
                 print(f"  ERROR en {PIECE_KIND} {number}: {exc}")

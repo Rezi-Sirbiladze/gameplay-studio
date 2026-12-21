@@ -187,9 +187,13 @@ class EventDetector:
             # Un combate dura al menos `boss_min_duration` segundos CON barra (sin contar huecos).
             if sum(p.duration for p in group) < self._s.boss_min_duration:
                 continue
+            if max(p.duration for p in group) < self._s.boss_min_run:
+                continue    # solo ratos sueltos: algo del HUD o del fondo que parece una barra
             row = _dominant_row(Interval(group[0].start, group[-1].end), rows)
             if self._mostly_still(group[0].start, group[-1].end, signals.scene):
                 continue    # una «barra» en una pantalla quieta: un mapa o un menú, no un combate
+            if self._without_hud(group, active, signals.hud):
+                continue    # la «barra» sale cuando el HUD del jugador no está: un menú, no un combate
             fights.append(Interval(group[0].start, group[-1].end, row))
         return [self._extend_with_sightings(f, signals, nxt.start if nxt else signals.duration)
                 for f, nxt in zip(fights, [*fights[1:], None])]
@@ -200,6 +204,14 @@ class EventDetector:
         values = list(scene[start:end])
         still = sum(1 for v in values if v < self._s.boss_static_scene)
         return bool(values) and still > self._s.boss_max_still * len(values)
+
+    def _without_hud(self, group: Sequence[Interval], active: Sequence[bool], hud: Sequence[float]) -> bool:
+        """El vídeo tiene HUD y en los segundos con «barra» casi no se ve (`boss_min_hud`)."""
+        s = self._s
+        if not hud or sum(1 for v in hud if v > s.fight_hud) < s.video_hud_share * len(hud):
+            return False
+        shown = [hud[t] > s.fight_hud for p in group for t in range(p.start, min(p.end, len(hud))) if active[t]]
+        return bool(shown) and sum(shown) < s.boss_min_hud * len(shown)
 
     def _extend_with_sightings(self, fight: Interval, signals: VideoSignals, limit: int) -> Interval:
         """Alarga el combate mientras la barra se siga VIENDO en su fila, aunque sea de pasada.

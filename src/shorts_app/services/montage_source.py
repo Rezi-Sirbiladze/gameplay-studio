@@ -12,19 +12,22 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from shorts.analysis import VideoSignals
-from shorts.config import DetectionSettings, ScoringSettings
+from shorts.analysis.kill_reader import saved_kills
+from shorts.config import DetectionSettings, KillSettings, ScoringSettings
 from shorts.detection import EventDetector, Interval, split_by_flag
 from shorts.planning.action import ActionScorer
 from shorts.planning.boss import BossClipBuilder
 from shorts.planning.dead_time import DeadTime, lit_change
 from shorts.planning.fights import playing_seconds, sharp_fights
+from shorts.planning.kills import hud_shown
 
 from shorts.speech import exclamation_seconds, saved_words
 
 from .chapter_detector import boss_attempts, chapter_labels
 from ..domain.deaths import all_deaths, death_pieces, deaths_short
-from ..domain.highlights import (DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
+from ..domain.highlights import (INTRO_SEARCH, DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
                                  summary_cuts)
+from ..domain.matches import real_menus
 from ..domain.montage import MIN_DEATHS_SHORT, MontageKind, MontageOptions, MontagePiece, Range, dead_ranges, subtract
 from ..domain.suggestions import moment_scores
 from ..domain.publishing import ShortCandidate
@@ -54,11 +57,14 @@ class SignalsMontageSource(MontageSource):
 
     def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
                chapters: Sequence[int] = (), deaths: Sequence[int] = (),
-               menus: Sequence[Range] = (), notices: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
+               menus: Sequence[Range] = (), notices: Sequence[int] = (),
+               results: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
         analysis = self._analysis(video, output_dir)
         if analysis is None:
             return None
         options = options.normalized()
+        menus = real_menus(menus, analysis.signals.hud, self._d.fight_hud)
+        setbacks = lambda deaths: death_pieces(deaths, len(scores), results)
         scores, dead = analysis.scores(), [*analysis.dead_runs(), *menus]   # los menús, como pantallas muertas
         if options.kind in (MontageKind.SUMMARY, MontageKind.DEATHS):   # carteles y reintentos contra jefes
             deaths = all_deaths(deaths, analysis.boss_deaths(self._d))
@@ -69,16 +75,18 @@ class SignalsMontageSource(MontageSource):
         if options.kind is MontageKind.SUMMARY and len(chapters) >= 2:   # con capítulos: por actos
             featured = [part for s in (self._shorts(output_dir, video) if output_dir else [])
                         if s.kind in FEATURED_KINDS for part in (s.parts or ((s.start, s.end),))]
+            kills = [k.second for k in (saved_kills(output_dir, video) if output_dir else None) or []]
+            blocked = [*dead, *analysis.not_playing()] if kills else dead
             acts = scripted_summary(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                     analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
-                                    dead, chapters, analysis.black(self._d), featured,
-                                    analysis.sharp_fights(self._d, menus), notices)
-            return with_outro(_with_deaths(acts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
+                                    blocked, chapters, analysis.black(self._d), featured,
+                                    [] if kills else analysis.sharp_fights(self._d, menus), notices, kills)
+            return with_outro(_with_deaths(acts, setbacks(deaths)), self._outro(analysis, output_dir, video, dead))
         if options.kind is MontageKind.SUMMARY:       # el vídeo entero: aquí sí entra lo de los Shorts
             cuts = summary_cuts(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                 analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
                                 dead, options.max_cut, analysis.black(self._d))
-            return with_outro(_with_deaths(cuts, death_pieces(deaths, len(scores))), self._outro(analysis, output_dir, video, dead))
+            return with_outro(_with_deaths(cuts, setbacks(deaths)), self._outro(analysis, output_dir, video, dead))
         used: List[Range] = []
         if output_dir is not None:      # siempre: los montajes son para lo que NO va en Shorts
             used = [(a, max(b, a + 1)) for s in self._shorts(output_dir, video)   # cada tramo: el Short de
@@ -197,6 +205,13 @@ class _Analysis:
                     found.append(BossFight(tuple(runs), builder.finisher_end(runs[-1][1], self.signals)))
             self._boss_fights = found
         return self._boss_fights
+
+    def not_playing(self) -> List[Range]:
+        """Ratos sin tu HUD (elegir personaje, mirar a otro, el inventario): en un juego que
+        anuncia tus bajas no son relleno del resumen."""
+        s, hud = KillSettings(), self.signals.hud
+        runs = dead_ranges([hud_shown(hud, t, s.hud_around) < s.min_hud for t in range(len(hud))])
+        return [(max(a, INTRO_SEARCH), b) for a, b in runs if b > INTRO_SEARCH]   # la presentación, sí
 
     def dead_runs(self) -> List[Range]:
         if self._dead_runs is None:

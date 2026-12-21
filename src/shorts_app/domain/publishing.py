@@ -540,7 +540,8 @@ def own_length(short: ShortCandidate) -> int:
     return sum(max(b - a, 0) for a, b in short_parts(short))
 
 
-FAILS_SIGN_AT = 3.5    # s dentro de cada trozo del Short de fails: el cartel (empieza 3 s antes)
+FAILS_SIGN_END = 1.5   # s antes del final de un trozo entero del Short de fails: el cartel (se cortan 2 s
+                       # después; los trozos van de 5 a 9 s, según cuántos fails haya)
 
 
 def thumbnail_second(short: ShortCandidate) -> float:
@@ -550,7 +551,8 @@ def thumbnail_second(short: ShortCandidate) -> float:
     if short.kind == "fails" and len(parts) > 1:
         middle = len(parts) // 2
         before = sum(b - a for a, b in parts[:middle])
-        return before + min(FAILS_SIGN_AT, max(parts[middle][1] - parts[middle][0] - 0.5, 0))
+        sign = max(b - a for a, b in parts) - FAILS_SIGN_END      # el trozo que acaba en negro es más corto
+        return before + min(sign, max(parts[middle][1] - parts[middle][0] - 0.5, 0))
     return own_length(short) / 2
 
 

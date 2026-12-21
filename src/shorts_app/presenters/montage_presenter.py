@@ -68,9 +68,11 @@ class MontagePresenter:
                  chapters: ChaptersSource = lambda: None,
                  on_made: Callable[[], None] = lambda: None,
                  deaths: Optional[DeathReader] = None, tasks: Optional[BackgroundTasks] = None,
-                 notices: Callable[[Path], List[int]] = lambda video: []) -> None:
+                 notices: Callable[[Path], List[int]] = lambda video: [],
+                 on_scanned: Callable[[Path], None] = lambda video: None) -> None:
         self._view = view
         self._notices = notices
+        self._on_scanned = on_scanned            # carteles y menús ya buscados (de ahí salen las partidas)
         # Las muertes (carteles «Wasted», «You died»…) van al final del resumen. Buscarlas
         # cuesta minutos: se hace una vez por vídeo, en segundo plano, antes del resumen.
         self._deaths = deaths if deaths is not None and deaths.available and tasks is not None else None
@@ -251,7 +253,8 @@ class MontagePresenter:
         deaths = (self._deaths.known(self._video) if self._deaths is not None and self._video else None) or []
         menus = self._deaths.menus(self._video) if self._deaths is not None and self._video else []
         notices = self._notices(self._video) if self._video is not None else []
-        return self._source.pieces(self._video, self._output, options, starts, deaths, menus, notices)
+        results = self._deaths.results(self._video) if self._deaths is not None and self._video else []
+        return self._source.pieces(self._video, self._output, options, starts, deaths, menus, notices, results)
 
     def _start_batch(self, auto: bool) -> None:
         self.save_preferences()
@@ -283,6 +286,7 @@ class MontagePresenter:
         assert deaths is not None and tasks is not None
 
         def done(_found: object, _error: str) -> None:
+            self._on_scanned(video)
             for callback in self._scans.pop(video, []):
                 callback()
         tasks.run(lambda: deaths.read(video), done)

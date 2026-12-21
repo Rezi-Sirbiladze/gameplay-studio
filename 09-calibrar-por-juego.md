@@ -32,6 +32,8 @@ para los juegos ya probados. No se añade nunca un caso especial para un juego.
 | 9 | **Menús, cargas y pantallas en negro** | Negro = brillo bajo; menú = mucho borde fijo | Pantallas de carga con imagen (no negras), menús transparentes | `analysis/black_frames.py`, `detection.py` |
 | 10 | **Muertes fuera de jefes** | No se detectan (los negros de carga son iguales) | — | Idea: marcarlas a mano |
 | 11 | **Acción y peleas** (Shorts de acción, montaje de peleas) | Picos de volumen + cambio de imagen | Juegos con música alta siempre (todo parece acción) o sin sonido de golpes | `planning/action.py`, `domain/highlights.py` |
+| 11b | **Tus bajas** (juegos de disparos) | OCR de la franja central baja cada 2 s: verbo de baja + nombre del rival, con tu HUD a la vista | Avisos en otro sitio o con otro verbo; juegos que no las anuncian (los Shorts salen como siempre) | `planning/kills.py` (`KILL_VERBS`), `config.py` (`KillSettings`) |
+| 11c | **Partidas** (juegos en línea) | Cartel grande al salir de la sala (modo y, debajo, mapa) y cartel de resultado | Resultados con otras palabras, partidas sin sala entre medias | `domain/matches.py` (`_PLACE`, `LOST`, `WON`, `LOBBY_*`) |
 | 12 | **Resumen** | Mejores trozos de cada tipo, sin negros ni menús | Hereda los fallos de 1-11 | `domain/montage.py`, `montage_style.py` |
 | 13 | **Miniatura del vídeo** | Último jefe, 3 s antes de vencerlo, con su nombre | Juegos sin jefes: no hay miniatura automática | `domain/long_thumbnail.py` |
 
@@ -43,6 +45,7 @@ para los juegos ya probados. No se añade nunca un caso especial para un juego.
 | Lords of the Fallen (LOTF) | ? | ? | ? | sin botones | ? | ? | debería tener | Sin grabación nueva para probar |
 | GTA 3 | sin jefes | — | ✔ (el HUD desaparece) | — | subtítulos sin nombre | ? | ✔ título de misión (4/4); barrios ignorados | Probado con `gta3 9` (18 dic) |
 | The Witcher 1 | sin jefes (2 falsos quitados) | — | conversaciones sin HUD ✔ | — | ? | ? | ✔ pantallas de carga; ✔ avisos de misión → capítulos (9/9) | `witcher1 11 v2` (20 dic): ~30 % menús; peleas solo por el sonido agudo (4/4) |
+| Apex Legends | sin jefes (9 falsos quitados) | — | no tiene | — | — | — | ✔ 8 partidas con modo, mapa y puesto (las zonas son ruido) | `apex 75` (21 dic): bajas por OCR; 6 resultados → fails; una pista con audio ajeno |
 
 ✔ = probado y bien · ? = por probar · — = no aplica
 

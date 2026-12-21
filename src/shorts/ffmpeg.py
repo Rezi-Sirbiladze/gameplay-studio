@@ -153,18 +153,19 @@ class FFmpeg:
 
     def sample_frames(self, video: Path, directory: Path, start: float, length: float, width: int,
                       keyframes_only: bool, every: float = 1.0,
-                      decoder: Sequence[str] = ()) -> List[Tuple[float, Path]]:
+                      decoder: Sequence[str] = (), crop: str = "") -> List[Tuple[float, Path]]:
         """PNGs de un tramo del vídeo, a `width` de ancho, con el segundo de cada uno.
 
         `keyframes_only`: solo los fotogramas clave (no decodifica el resto: muy rápido).
-        Si no, uno cada `every` s (decodifica todo el tramo; `decoder`, p. ej. la GPU)."""
+        Si no, uno cada `every` s (decodifica todo el tramo; `decoder`, p. ej. la GPU).
+        `crop`: solo esa parte de la imagen (expresión de `crop`)."""
         directory.mkdir(parents=True, exist_ok=True)
         pattern = directory / "%06d.png"
         rate = "" if keyframes_only else f"fps=1/{every:g},"
         before = (["-skip_frame", "nokey"] if keyframes_only else list(decoder))
         result = self._run([self.ffmpeg_bin, "-hide_banner", "-nostats", "-y", *before,
                             "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(video), "-an",
-                            "-vf", f"{rate}scale={width}:-2,showinfo", "-fps_mode", "passthrough",
+                            "-vf", f"{rate}scale={width}:-2,{f'crop={crop},' if crop else ''}showinfo", "-fps_mode", "passthrough",
                             str(pattern)])
         times = [start + float(t) for t in _PTS_TIME.findall(result.stderr)]
         images = sorted(directory.glob("*.png"))

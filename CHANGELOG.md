@@ -1,5 +1,25 @@
 # Changelog
 
+## Motor 3.27.0 / App 0.72.0 — 21 dic 2026 (Apex Legends: juegos por partidas)
+- **Tus bajas** (`planning/kills.py`, `analysis/kill_reader.py`): se leen en pantalla los avisos
+  «KNOCKED DOWN Fulano» / «ELIMINATED Fulano» (vocabulario de varios juegos, en inglés y
+  español). Con 3 o más, cada Short de acción lleva al menos una, con lo de antes, y salen hasta
+  llenar el máximo; en el resumen salen todas. Las de otro (mirando jugar, la repetición de cómo
+  caes) no cuentan: ahí no se ve tu HUD. Primero se miran los 12 minutos más ruidosos: si el juego
+  no las anuncia, no se sigue. Se guardan en `.cache/<vídeo>.bajas.json`.
+- **Partidas** (`domain/matches.py`, `services/match_reader.py`): el cartel grande al salir de la
+  sala abre una partida y el de resultado («PLACED #6», «Derrota») la cierra. Los capítulos son
+  las partidas («Partida 3 · Trios · Storm Point · puesto 6») en vez de carteles de zona. Los
+  capítulos tocados a mano no se cambian.
+- Perder una partida es un fail (resumen y Short de fails), con 10 s de antes. En el Short, si hay
+  pocos, cada uno dura hasta 9 s (antes, siempre 5).
+- Jefes: en un vídeo con HUD, la barra tiene que verse con el HUD al menos la mitad del tiempo
+  (`boss_min_hud`) y algún rato seguido de 15 s (`boss_min_run`). Apex daba 9 jefes falsos (menús, tablas, ver jugar a otro).
+- Menús: una pelea con muchos avisos en pantalla ya no cuenta como menú si se ve el HUD.
+- Audio: una pista aparte que solo suena en algún rato suelto no es tu voz (un vídeo abierto en el
+  navegador). No se transcribe, y los Shorts y montajes llevan la pista del juego sola.
+- Resumen en juegos con bajas: menos relleno (uno cada 3 min) y nada sin tu HUD. 700 tests.
+
 ## Motor 3.26.0 / App 0.71.0 — 20 dic 2026 (Witcher 1: todas las peleas y avisos en el resumen)
 - Señal nueva `sharp` (`SIGNALS_VERSION` 12): parte de la energía del audio del juego por
   encima de 2,5 kHz, por segundo. Una pelea suena aguda (choques, golpes); andar, hablar o la

@@ -10,12 +10,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from .analysis import VideoAnalyzer, VideoSignals
+from .analysis import VideoAnalyzer, VideoSignals, kill_reader
+from .analysis.kill_reader import KillReader
 from .cache import AnalysisCache
 from .config import Settings
 from .ffmpeg import FFmpeg
 from .housekeeping import remove_stale_analysis_dirs, remove_stale_partials
-from .planning import Clip, ClipPlanner
+from .planning import Clip, ClipKind, ClipPlanner
+from .planning.dead_time import DeadTime
+from .planning.fights import playing_seconds
+from .planning.kills import Kill
 from .rendering import ClipRenderer, layout_for
 from .report import ClipRecord, CsvReport
 from .sources import clip_name
@@ -38,6 +42,7 @@ class ShortsPipeline:
         self._renderer = ClipRenderer(self._ffmpeg, layout_for(render), render, scene_layout=scenes)
         self._log_lock = threading.Lock()
         self._words: List[Word] = []
+        self._audio_track = 0
 
     def run(self, videos: List[Path]) -> List[ClipRecord]:
         self._ffmpeg.ensure_available()
@@ -61,13 +66,14 @@ class ShortsPipeline:
     def _process(self, video: Path) -> List[ClipRecord]:
         started = time.monotonic()
         signals = self._signals_for(video)
+        self._audio_track = signals.audio_track
         words = self._words_for(video, signals)
         s = self._settings.scoring
         exclaimed = exclamation_seconds(words, s.reaction_words, signals.duration,
                                         s.exclamation_max_words, s.exclamation_pause)
         if any(exclaimed):
             self._log(f"  Tus exclamaciones: {sum(exclaimed)} («{'», «'.join(s.reaction_words[:3])}»…).")
-        clips = sorted(self._planner.plan(signals, exclaimed), key=lambda c: c.start)
+        clips = sorted(self._planner.plan(signals, exclaimed, [k.second for k in self._kills_for(video, signals)]), key=lambda c: c.start)
         self._words = words if self._settings.speech.subtitles else []
         if not clips:
             self._log("  No se encontró nada que recortar.")
@@ -107,7 +113,7 @@ class ShortsPipeline:
         render = self._settings.render
         subtitles = clip_subtitles(self._words, clip.segments, render.width, render.height) if self._words else ""
         try:
-            self._renderer.render(video, clip, output, subtitles)
+            self._renderer.render(video, clip, output, subtitles, audio_track=self._audio_track)
         except Exception as exc:
             with self._log_lock:
                 self._log(f"  ERROR en {output.name}: {exc}")
@@ -132,6 +138,33 @@ class ShortsPipeline:
             self._log(f"  AVISO: no se pudo guardar el análisis ({exc}); la próxima vez se repetirá.")
         return signals
 
+
+    # --- tus bajas (juegos que las anuncian) ----------------------------------------------------------
+    def _kills_for(self, video: Path, signals: VideoSignals) -> List[Kill]:
+        """Tus bajas leídas en pantalla ([] si el vídeo no tiene HUD, no se piden Shorts de acción,
+        el juego no las anuncia o falta el lector). Se buscan una vez por vídeo."""
+        d, output = self._settings.detection, self._settings.output_dir
+        shown = sum(1 for v in signals.hud if v > d.fight_hud)
+        if ClipKind.ACTION.value not in self._settings.kinds or not signals.hud \
+                or shown < d.video_hud_share * len(signals.hud):
+            return []
+        found = kill_reader.saved_kills(output, video)
+        if found is None:
+            if not kill_reader.available():
+                return []
+            self._log("  Buscando tus bajas en pantalla...")
+            started = time.monotonic()
+            playing = playing_seconds(DeadTime(d).seconds(signals), signals.hud, d, signals.duration)
+            found = KillReader(self._ffmpeg, self._settings.kills, log=self._log).read(video, playing,
+                                                                                    signals.loudness_db, signals.hud)
+            self._log(f"  Tus bajas: {len(found)} en {_hms(int(time.monotonic() - started))}.")
+            try:
+                kill_reader.save_kills(output, video, found)
+            except OSError:
+                pass
+        elif found:
+            self._log(f"  Tus bajas: {len(found)} (ya leídas).")
+        return found
 
     # --- la voz (vídeo comentado) --------------------------------------------------------------------
     def _words_for(self, video: Path, signals: VideoSignals) -> List[Word]:
