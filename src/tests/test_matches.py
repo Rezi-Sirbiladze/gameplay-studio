@@ -148,15 +148,16 @@ class KillShortsTest(unittest.TestCase):
         clips = self.plan(seconds)
         self.assertGreater(len(clips), ScoringSettings().action_clips)     # más de 3: son fiables
         for c in clips:
-            self.assertGreaterEqual(sum(c.start + 6 <= k <= c.end - 3 for k in seconds), 3, c)
-        self.assertTrue(any(c.start <= 1500 and c.end > 1508 for c in clips))
+            self.assertGreaterEqual(sum(c.start + 6 <= k <= c.end - 3 for k in seconds), 2, c)
+        self.assertTrue(any(c.start <= 1504 and c.end > 1508 for c in clips))
 
     def test_single_kills_make_no_shorts(self):
-        self.assertEqual(self.plan([1000, 1500, 1510, 2000, 2500]), [])
+        self.assertEqual(self.plan([1000, 1500, 1530, 2000, 2500]), [])
+        self.assertEqual(len(self.plan([1000, 1500, 1510, 2000, 2500])), 1)    # dos seguidas, sí
 
     def test_the_scoreboard_after_the_kill_is_left_out(self):
         hud = [0.0 if 1012 <= t < 1100 else 0.8 for t in range(3000)]
-        clip = next(c for c in self.plan([996, 1000, 1004, 1500, 2000], hud) if c.start < 1000 < c.end)
+        clip = next(c for c in self.plan([996, 1000, 1500, 2000], hud) if c.start < 1000 < c.end)
         self.assertLessEqual(clip.end, 1012)
 
     def test_without_kill_notices_nothing_changes(self):

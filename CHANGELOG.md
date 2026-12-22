@@ -1,5 +1,9 @@
 # Changelog
 
+## Motor 3.29.1 — 22 dic 2026
+- La racha de un Short de acción baja a 2 bajas tuyas (Rezi: «2 kills seguidas o más mejor»).
+  `apex 75` sigue con 0: las dos más juntas están a 32 s y no caben en un Short.
+
 ## Motor 3.29.0 — 22 dic 2026 (Shorts de acción solo con rachas)
 - En un juego que anuncia tus bajas, un Short de acción necesita una racha: 3 bajas tuyas en el
   Short (`kills_short`, un equipo entero). Sin rachas no hay Shorts de acción; el resumen y el Short
