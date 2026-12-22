@@ -333,6 +333,7 @@ def short_moment(short: ShortCandidate) -> int:
 
 
 DEATHS_TITLE = "Todos mis fails"     # Rezi (19 dic): nada de «muertes» en YouTube
+KILLS_TITLE = "Todas mis bajas"
 
 
 def propose_short_titles(series: str, shorts: Sequence[ShortCandidate], chapters: Sequence[Chapter],
@@ -347,7 +348,7 @@ def propose_short_titles(series: str, shorts: Sequence[ShortCandidate], chapters
     speakers = speakers or {}
     titles = {}
     missions = {s.file.name: mission_name(chapters, short_moment(s)) for s in shorts
-                if s.kind not in ("jefe", "fails") and not speakers.get(s.file.name)}
+                if s.kind not in ("jefe", "fails", "bajas") and not speakers.get(s.file.name)}
     repeated = Counter(name for name in missions.values() if name)
     seen: Counter = Counter()
     for number, short in enumerate(shorts, start=1):
@@ -355,6 +356,8 @@ def propose_short_titles(series: str, shorts: Sequence[ShortCandidate], chapters
             who = short_boss(chapters, short)
         elif short.kind == "fails":
             who = DEATHS_TITLE
+        elif short.kind == "bajas":
+            who = KILLS_TITLE
         else:
             who = title_names(speakers.get(short.file.name, ()))
             mission = missions.get(short.file.name, "")

@@ -66,17 +66,18 @@ DEATHS_KIND = "fails"
 _HEADERS = ["video", "archivo", "tipo", "inicio", "fin", "duracion_s", "puntuacion", "tramos"]
 
 
-def write_deaths_report(output_dir: Path, video: str, file_name: str, segments: Sequence[Range]) -> None:
-    """La fila del Short de muertes de `video` en `informe_fails.csv` (las de otros vídeos de
-    la misma carpeta se quedan). Mismas columnas que el informe del motor."""
+def write_deaths_report(output_dir: Path, video: str, file_name: str, segments: Sequence[Range],
+                        kind: str = DEATHS_KIND) -> None:
+    """La fila del Short de muertes (o de bajas: `kind`) de `video` en `informe_fails.csv` (las de
+    otros vídeos o del otro tipo se quedan). Mismas columnas que el informe del motor."""
     path = output_dir / DEATHS_REPORT_NAME
     rows: List[List[str]] = []
     try:
         with path.open(newline="", encoding="utf-8-sig") as fh:
-            rows = [row for row in list(csv.reader(fh, delimiter=";"))[1:] if row and row[0] != video]
+            rows = [row for row in list(csv.reader(fh, delimiter=";"))[1:] if row and (row[0], row[2:3]) != (video, [kind])]
     except FileNotFoundError:
         pass
-    rows.append([video, file_name, DEATHS_KIND, format_hms(segments[0][0]), format_hms(segments[-1][1]),
+    rows.append([video, file_name, kind, format_hms(segments[0][0]), format_hms(segments[-1][1]),
                  str(sum(b - a for a, b in segments)), "", format_parts(segments)])
     temporary = path.with_name(path.name + ".tmp")
     with temporary.open("w", newline="", encoding="utf-8-sig") as fh:

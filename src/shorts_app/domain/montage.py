@@ -52,13 +52,16 @@ class MontageKind(str, Enum):
     STORY = "historia"
     SUMMARY = "resumen"          # todo el vídeo en pocos minutos (también lo que está en Shorts)
     DEATHS = "fails"           # un Short VERTICAL con todas tus muertes y fallos seguidos
+    KILLS = "bajas"            # un Short VERTICAL con todas tus bajas seguidas (juegos que las anuncian)
 
 
 # Todos, para «Crear los tres», en este orden: lo más corto de hacer primero.
-ALL_KINDS = (MontageKind.FIGHTS, MontageKind.STORY, MontageKind.SUMMARY, MontageKind.DEATHS)
+ALL_KINDS = (MontageKind.FIGHTS, MontageKind.STORY, MontageKind.SUMMARY, MontageKind.DEATHS, MontageKind.KILLS)
+SHORT_KINDS = (MontageKind.DEATHS, MontageKind.KILLS)     # montajes que son un Short vertical
 # El que se crea solo al terminar los Shorts (Rezi, 13 dic: un botón que «genera resumen y
 # shorts» y lo sube todo). Peleas e historia se siguen pudiendo crear en Configuración.
-AUTO_KINDS = (MontageKind.SUMMARY, MontageKind.DEATHS)    # Rezi (19 dic): sí al Short de muertes
+AUTO_KINDS = (MontageKind.SUMMARY, MontageKind.DEATHS, MontageKind.KILLS)   # Rezi (19 dic): sí al Short de
+# muertes; (22 dic, Apex): «otro short podría hacer todas las bajas juntas»
 
 
 @dataclass(frozen=True)

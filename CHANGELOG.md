@@ -1,5 +1,11 @@
 # Changelog
 
+## App 0.74.0 — 22 dic 2026 (Short de bajas)
+- **Short de bajas** (`MontageKind.KILLS`, «bajas»): en un juego que anuncia tus bajas (3 o más),
+  un Short vertical con todas seguidas, 3-6 s antes de cada una, hasta 1:30. Se crea solo con el
+  resumen y el de fails, se apunta en `informe_fails.csv` (tipo «bajas») y su título propuesto es
+  «Todas mis bajas · <serie>». Rezi (22 dic): «otro short podría hacer todas las bajas juntas».
+
 ## Motor 3.29.1 — 22 dic 2026
 - La racha de un Short de acción baja a 2 bajas tuyas (Rezi: «2 kills seguidas o más mejor»).
   `apex 75` sigue con 0: las dos más juntas están a 32 s y no caben en un Short.

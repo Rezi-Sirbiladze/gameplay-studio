@@ -44,7 +44,7 @@ class FormValues:
     def mode_for(self, kind: str) -> str:
         """Formato de un Short según su tipo. El de fails siempre con fondo desenfocado (como lo
         hace el montador): con recorte se pierde el cartel, que va en una esquina."""
-        if kind == "fails":
+        if kind in ("fails", "bajas"):
             return "blur"
         return self.scene_mode if kind in SCENE_KINDS else self.mode
 

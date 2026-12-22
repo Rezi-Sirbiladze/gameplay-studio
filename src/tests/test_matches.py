@@ -252,6 +252,34 @@ class SilentOutroTest(unittest.TestCase):
         self.assertEqual(len(outro_piece([(285.0, "pues nada gente")], 300, [(295, 300)], by_matches=True)), 1)
 
 
+class KillsShortTest(unittest.TestCase):
+    def test_all_your_kills_together_in_one_short(self):
+        from shorts_app.domain.deaths import KILLS_SHORT_MAX, kills_short
+        pieces = kills_short([100, 300, 303, 900], 1000)
+        self.assertEqual([(p.start, p.end) for p in pieces], [(94, 101), (294, 304), (894, 901)])
+        many = kills_short(list(range(100, 3100, 100)), 4000)
+        self.assertEqual(len(many), 30)
+        self.assertLessEqual(sum(p.end - p.start for p in many), KILLS_SHORT_MAX + 30)
+        self.assertEqual(kills_short([100, 200], 1000), [])
+
+    def test_the_kills_report_keeps_the_fails_row(self):
+        import csv, tempfile
+        from shorts_app.services.report_writer import write_deaths_report
+        with tempfile.TemporaryDirectory() as folder:
+            write_deaths_report(Path(folder), "v.mkv", "V_montaje_fails.mp4", [(1, 5)])
+            write_deaths_report(Path(folder), "v.mkv", "V_montaje_bajas.mp4", [(7, 9)], "bajas")
+            write_deaths_report(Path(folder), "v.mkv", "V_montaje_bajas.mp4", [(7, 10)], "bajas")
+            with (Path(folder) / "informe_fails.csv").open(encoding="utf-8-sig") as fh:
+                rows = list(csv.reader(fh, delimiter=";"))[1:]
+        self.assertEqual(sorted(r[2] for r in rows), ["bajas", "fails"])
+
+    def test_its_title(self):
+        from shorts_app.domain.publishing import ShortCandidate, propose_short_titles
+        short = ShortCandidate(file=Path("A_75_montaje_bajas.mp4"), kind="bajas", start=94, end=901)
+        self.assertEqual(propose_short_titles("Apex Legends #75", [short], []),
+                         {"A_75_montaje_bajas.mp4": "Todas mis bajas · Apex Legends #75"})
+
+
 class FailsCoverTest(unittest.TestCase):
     def test_the_cover_shows_the_result_sign_with_long_pieces_too(self):
         from shorts_app.domain.publishing import ShortCandidate, thumbnail_second

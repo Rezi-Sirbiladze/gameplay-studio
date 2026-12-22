@@ -6,7 +6,7 @@ from typing import List
 
 from shorts.sources import chapter_of
 
-from ..domain.montage import MontageKind, chapters_from_description, montage_kind_of
+from ..domain.montage import SHORT_KINDS, chapters_from_description, montage_kind_of
 from ..domain.publishing import MontageCandidate
 from .report_reader import REPORT_NAME
 
@@ -26,7 +26,7 @@ def read_montages(output_dir: Path, video: Path) -> List[MontageCandidate]:
         return []
     for file in files:
         kind = montage_kind_of(file.name)
-        if kind and kind != MontageKind.DEATHS.value and file.is_file():   # ese es un Short
+        if kind and kind not in {k.value for k in SHORT_KINDS} and file.is_file():   # esos son Shorts
             stale = report is not None and (_mtime(file) or 0.0) < report
             found.append(MontageCandidate(file, kind, _chapters(file.with_suffix(".txt")), stale))
     return sorted(found, key=lambda m: _ORDER.index(m.kind) if m.kind in _ORDER else len(_ORDER))

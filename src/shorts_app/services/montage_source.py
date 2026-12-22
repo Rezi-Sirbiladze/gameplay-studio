@@ -24,7 +24,7 @@ from shorts.planning.kills import hud_shown
 from shorts.speech import exclamation_seconds, saved_words
 
 from .chapter_detector import boss_attempts, chapter_labels
-from ..domain.deaths import all_deaths, death_pieces, deaths_short, fall_moments
+from ..domain.deaths import all_deaths, death_pieces, deaths_short, fall_moments, kills_short
 from ..domain.highlights import (INTRO_SEARCH, DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
                                  summary_cuts)
 from ..domain.matches import real_menus
@@ -70,6 +70,9 @@ class SignalsMontageSource(MontageSource):
             falls = fall_moments(results, analysis.signals.hud)   # perder una partida: cuando caes, no el cartel
             deaths, results = sorted(falls.get(d, d) for d in deaths), list(falls.values())
         setbacks = lambda deaths: death_pieces(deaths, len(scores), results)
+        if options.kind is MontageKind.KILLS:
+            return kills_short([k.second for k in (saved_kills(output_dir, video) if output_dir else None) or []],
+                               len(scores))
         if options.kind is MontageKind.DEATHS:
             return deaths_short(deaths, len(scores), analysis.dead, results) if len(deaths) >= MIN_DEATHS_SHORT else []
         if output_dir is not None:      # lo que tú celebras («ostras», «backflip») también cuenta

@@ -13,7 +13,7 @@ from shorts.rendering import ClipJoiner, ClipRenderer, build_encoder, layout_for
 from shorts_app.cli_types import piece_range
 from shorts_app.domain.chapters import Chapter, ChapterKind, VideoChapters
 from shorts_app.domain import Engine, MontageRequest, RecutRequest
-from shorts_app.domain.montage import (MontageKind, MontageOptions, MontagePiece, included, montage_file_name,
+from shorts_app.domain.montage import (SHORT_KINDS, MontageKind, MontageOptions, MontagePiece, included, montage_file_name,
                                        montage_description, montage_index, named_pieces, youtube_chapters, subtract, toggled, total_seconds)
 from shorts_app.domain.publishing import ShortCandidate
 from shorts_app.domain.short_edit import (MAX_SECONDS, ShortEdit, check, format_parts, length_note, parse_parts,
@@ -129,7 +129,7 @@ class FakeMontageSource(MontageSource):
     def __init__(self, pieces): self.result, self.calls, self.deaths_short = pieces, 0, []
     def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=()):
         self.calls += 1
-        return self.deaths_short if options.kind is MontageKind.DEATHS else self.result
+        return self.deaths_short if options.kind in SHORT_KINDS else self.result
 
 
 class MontagePresenterTest(unittest.TestCase):

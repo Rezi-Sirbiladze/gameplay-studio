@@ -31,7 +31,7 @@ from .job_monitor import JobMonitor
 from .views import AccountState, PublishRow, PublishSettings, PublishView
 
 MONTAGE_LABEL = "Montaje"
-KIND_LABELS = {"jefe": "Jefe", "cine": "Cinemática", "dialogo": "Conversación", "accion": "Acción", "pin": "Pin", "fails": "Fails"}
+KIND_LABELS = {"jefe": "Jefe", "cine": "Cinemática", "dialogo": "Conversación", "accion": "Acción", "pin": "Pin", "fails": "Fails", "bajas": "Bajas"}
 LONG_LABEL = "Vídeo completo"
 NO_VIDEO = "Elige un vídeo (no una carpeta) en la columna de la izquierda."
 NO_SHORTS = "No hay Shorts de este vídeo en la carpeta de salida: genéralos o recorta pines antes."

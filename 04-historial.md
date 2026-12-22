@@ -399,6 +399,10 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   el de fails sí. Ahora un Short de acción en un juego con bajas pide 3 tuyas (una racha). En
   `apex 75` no hay ninguna: 0 Shorts. Los demás juegos no anuncian bajas: no cambian.
 
+## App 0.74.0 — Short de bajas (22 dic)
+- Sin Shorts de acción en Apex (bajas sueltas), Rezi pidió uno con todas las bajas juntas.
+  `apex 75`: 15 bajas × 6 s = 1:30 (YouTube acepta Shorts verticales de hasta 3 min).
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

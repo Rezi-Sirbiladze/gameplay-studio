@@ -18,7 +18,7 @@ from shorts.sources import chapter_of
 
 from ..domain import MontageRequest, format_hms
 from ..domain.chapters import VideoChapters
-from ..domain.montage import (ALL_KINDS, AUTO_KINDS, MIN_MONTAGE_SECONDS, MontageKind, named_pieces, MontageOptions, MontagePiece, included, montage_file_name, toggled,
+from ..domain.montage import (ALL_KINDS, AUTO_KINDS, MIN_MONTAGE_SECONDS, SHORT_KINDS, MontageKind, named_pieces, MontageOptions, MontagePiece, included, montage_file_name, toggled,
                               total_seconds)
 from ..services.contracts import (BackgroundTasks, DeathReader, MontageSource, PreferencesStore, ShortsRunner,
                                   SystemShell)
@@ -35,13 +35,14 @@ NOTHING = {
     MontageKind.STORY: "No quedan cinemáticas fuera de los Shorts de esta carpeta.",
     MontageKind.SUMMARY: "No se ha encontrado nada que resumir en este vídeo.",
     MontageKind.DEATHS: "No se han encontrado muertes ni fallos en este vídeo (o muy pocos).",
+    MontageKind.KILLS: "Este juego no anuncia tus bajas (o hay muy pocas).",
 }
 
 SEARCHING_DEATHS = "Buscando tus muertes y fallos en el vídeo para el resumen (solo la primera vez, unos minutos)…"
 TOO_SHORT = "Solo sale {}: muy poco para un vídeo (puedes crearlo igualmente)."
 
 KIND_NAMES = {MontageKind.FIGHTS: "Peleas", MontageKind.STORY: "Historia", MontageKind.SUMMARY: "Resumen",
-              MontageKind.DEATHS: "Short de muertes"}
+              MontageKind.DEATHS: "Short de muertes", MontageKind.KILLS: "Short de bajas"}
 
 Context = Tuple[Optional[Path], Path]
 ChaptersSource = Callable[[], Optional[VideoChapters]]   # los capítulos del vídeo elegido
@@ -314,7 +315,7 @@ class MontagePresenter:
             if not pieces:
                 batch.notes.append(f"{name}: nada que juntar")
                 continue
-            if kind is not MontageKind.DEATHS and total_seconds(included(pieces)) < MIN_MONTAGE_SECONDS:
+            if kind not in SHORT_KINDS and total_seconds(included(pieces)) < MIN_MONTAGE_SECONDS:
                 batch.notes.append(f"{name}: solo {format_hms(total_seconds(included(pieces)))}, muy poco")
                 continue
             self._launch(target, kind, pieces, options.height,

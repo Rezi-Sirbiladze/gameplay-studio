@@ -133,6 +133,34 @@ def deaths_short(deaths: Sequence[int], total: int, dead: Sequence[bool] = (),
     return pieces
 
 
+KILLS_SHORT_MAX = 90       # s del Short de bajas (YouTube: un Short vertical, hasta 3 min)
+KILL_SHORT_BEFORE = (3, 6)  # s antes de cada baja (el tiroteo): de 3 a 6, según cuántas haya
+KILL_SHORT_AFTER = 1        # s después (el aviso de la baja)
+KILLS_SHORT_MIN = 3         # bajas para hacerlo
+
+
+def kills_short(kills: Sequence[int], total: int) -> List[MontagePiece]:
+    """El Short de bajas: todas tus bajas seguidas, cada una con lo de antes (3-6 s, que quepan
+    en `KILLS_SHORT_MAX`); las que se pisan, en un trozo. Rezi (22 dic, Apex): las bajas sueltas
+    no dan para un Short cada una, pero juntas sí."""
+    kills = sorted(set(kills))
+    if len(kills) < KILLS_SHORT_MIN:
+        return []
+    low, high = KILL_SHORT_BEFORE
+    lead = max(low, min(high, KILLS_SHORT_MAX // len(kills) - KILL_SHORT_AFTER))
+    pieces: List[MontagePiece] = []
+    for kill in kills:
+        start, end = max(0, kill - lead), min(total, kill + KILL_SHORT_AFTER)
+        if pieces and start <= pieces[-1].end:
+            pieces[-1] = MontagePiece(pieces[-1].start, end, KILL_KIND, peak=kill)
+        elif end > start:
+            pieces.append(MontagePiece(start, end, KILL_KIND, peak=kill))
+    return pieces
+
+
+KILL_KIND = "baja"
+
+
 def death_pieces(deaths: Sequence[int], total: int, results: Sequence[int] = ()) -> List[MontagePiece]:
     """Un trozo por muerte o fallo (lo que pasó justo antes y el cartel), en orden, sin solaparse.
     `results`: los que son perder una partida, con más de lo de antes."""

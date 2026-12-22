@@ -45,7 +45,7 @@ from .services.report_reader import DEATHS_REPORT_NAME
 from .services.report_writer import write_deaths_report
 from .services.signals_lookup import audio_track_for, find_black_runs
 from .domain import format_hms
-from .domain.montage import DEFAULT_HEIGHT, HEIGHTS, MontageKind, MontagePiece, montage_description
+from .domain.montage import DEFAULT_HEIGHT, HEIGHTS, SHORT_KINDS, MontageKind, MontagePiece, montage_description
 from .domain.montage_style import plan_effects, style_for
 
 PIECE_KIND = "trozo"
@@ -100,8 +100,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         print(f"  Clips: {len(ranges)} {PIECE_KIND}")
         style = MontageKind(args.estilo) if args.estilo else None
-        if style is MontageKind.DEATHS:          # un Short vertical, no un montaje horizontal
-            return _deaths_short(ffmpeg, args, ranges, destination)
+        if style in SHORT_KINDS:                 # un Short vertical, no un montaje horizontal
+            return _deaths_short(ffmpeg, args, ranges, destination, style.value)
         settings = horizontal_settings(args.alto, args.codificador, 0.0 if style else args.fundido)
         renderer = ClipRenderer(ffmpeg, layout_for(settings), settings)
         _clean(work_dir)
@@ -138,8 +138,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
-def _deaths_short(ffmpeg: FFmpeg, args: argparse.Namespace, pieces: List[Piece], destination: Path) -> int:
-    """El Short con todas tus muertes y fallos seguidos (Rezi, 19 dic). En vertical con el fondo
+def _deaths_short(ffmpeg: FFmpeg, args: argparse.Namespace, pieces: List[Piece], destination: Path,
+                  kind: str = "fails") -> int:
+    """El Short con todas tus muertes y fallos seguidos (Rezi, 19 dic), o con tus bajas (`kind`). En vertical con el fondo
     desenfocado: así se ve el cartel entero («Wasted» va en una esquina y con recorte se
     perdía). Con subtítulos si hay transcripción. Se apunta en `informe_fails.csv` para que
     salga en la lista de Shorts y en Publicar."""
@@ -153,7 +154,7 @@ def _deaths_short(ffmpeg: FFmpeg, args: argparse.Namespace, pieces: List[Piece],
                     audio_track=audio_track_for(args.video, destination.parent))
     print(f"  {format_hms(clip.start)} ({clip.duration} s) -> {destination.name}")
     try:
-        write_deaths_report(destination.parent, args.video.name, destination.name, clip.segments)
+        write_deaths_report(destination.parent, args.video.name, destination.name, clip.segments, kind)
     except OSError as exc:
         print(f"  AVISO: no se pudo apuntar en {DEATHS_REPORT_NAME} ({exc}).")
     print(f"\nTerminado: {destination.name} ({format_hms(clip.duration)}, {len(pieces)} trozos).")
