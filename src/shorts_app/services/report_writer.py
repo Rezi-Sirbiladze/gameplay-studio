@@ -8,12 +8,12 @@ se vuelve a cortar con otro inicio y fin, su fila tiene que decirlo. Se reescrib
 from __future__ import annotations
 
 import csv
-import os
 from pathlib import Path
 from typing import List, Sequence, Tuple
 
 from ..domain import format_hms
 from ..domain.short_edit import format_parts
+from .atomic_file import replace_file
 from .report_reader import DEATHS_REPORT_NAME, PINS_REPORT_NAME, REPORT_NAME
 
 Range = Tuple[int, int]
@@ -58,7 +58,7 @@ def _update_one(path: Path, file_name: str, segments: Sequence[Range]) -> bool:
         temporary = path.with_name(path.name + ".tmp")
         with temporary.open("w", newline="", encoding="utf-8-sig") as fh:
             csv.writer(fh, delimiter=";").writerows(rows)
-        os.replace(temporary, path)
+        replace_file(temporary, path)   # la app puede estar leyéndolo
     return found
 
 
@@ -84,5 +84,5 @@ def write_deaths_report(output_dir: Path, video: str, file_name: str, segments: 
         writer = csv.writer(fh, delimiter=";")
         writer.writerow(_HEADERS)
         writer.writerows(rows)
-    os.replace(temporary, path)
+    replace_file(temporary, path)   # la app puede estar leyéndolo
 

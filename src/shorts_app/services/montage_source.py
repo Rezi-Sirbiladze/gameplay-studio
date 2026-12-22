@@ -26,7 +26,7 @@ from shorts.speech import exclamation_seconds, saved_words
 from .chapter_detector import boss_attempts, chapter_labels
 from ..domain.deaths import all_deaths, death_pieces, deaths_short, fall_moments, kills_short
 from ..domain.highlights import (INTRO_SEARCH, DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
-                                 summary_cuts)
+                                 snap_to_words, summary_cuts)
 from ..domain.matches import real_menus
 from ..domain.montage import MIN_DEATHS_SHORT, MontageKind, MontageOptions, MontagePiece, Range, dead_ranges, subtract
 from ..domain.suggestions import moment_scores
@@ -88,12 +88,14 @@ class SignalsMontageSource(MontageSource):
                                     analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
                                     blocked, chapters, analysis.black(self._d), featured,
                                     shooting if kills else analysis.sharp_fights(self._d, menus), notices, kills)
-            return with_outro(_with_deaths(acts, setbacks(deaths)), self._outro(analysis, output_dir, video, blocked, bool(kills)))
+            pieces = with_outro(_with_deaths(acts, setbacks(deaths)), self._outro(analysis, output_dir, video, blocked, bool(kills)))
+            return self._clean_cuts(pieces, output_dir, video, len(scores), blocked)
         if options.kind is MontageKind.SUMMARY:       # el vídeo entero: aquí sí entra lo de los Shorts
             cuts = summary_cuts(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                 analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
                                 dead, options.max_cut, analysis.black(self._d))
-            return with_outro(_with_deaths(cuts, setbacks(deaths)), self._outro(analysis, output_dir, video, dead))
+            pieces = with_outro(_with_deaths(cuts, setbacks(deaths)), self._outro(analysis, output_dir, video, dead))
+            return self._clean_cuts(pieces, output_dir, video, len(scores), dead)
         used: List[Range] = []
         if output_dir is not None:      # siempre: los montajes son para lo que NO va en Shorts
             used = [(a, max(b, a + 1)) for s in self._shorts(output_dir, video)   # cada tramo: el Short de
@@ -109,6 +111,13 @@ class SignalsMontageSource(MontageSource):
         free_cine = [(start, end, kind) for scene_start, scene_end, kind in analysis.scenes
                      for start, end in subtract([(scene_start, scene_end)], used)]
         return intro_shots(scores, free_cine) + plays if plays else []
+
+    @staticmethod
+    def _clean_cuts(pieces: List[MontagePiece], output_dir: Optional[Path], video: Path, total: int,
+                    blocked: Sequence[Range]) -> List[MontagePiece]:
+        """En un vídeo comentado, sin partir palabras en los bordes de los trozos."""
+        words = [(w.start, w.end) for w in saved_words(output_dir, video)] if output_dir else []
+        return snap_to_words(pieces, words, total, blocked)
 
     def _outro(self, analysis: "_Analysis", output_dir: Optional[Path], video: Path,
                blocked: Sequence[Range], by_matches: bool = False) -> List[MontagePiece]:
@@ -207,7 +216,8 @@ class _Analysis:
         for a, b in menus:
             for s in range(max(0, a), min(total, b)):
                 dead[s] = True
-        return sharp_fights(self.signals.sharp, playing_seconds(dead, self.signals.hud, detection, total), detection)
+        return sharp_fights(self.signals.sharp, playing_seconds(dead, self.signals.hud, detection, total), detection,
+                            self.signals.shots)
 
     def boss_fights(self, detection: DetectionSettings, scoring: ScoringSettings) -> List[BossFight]:
         """Los combates como los ven los Shorts de jefe: trozos de pelea y fin del golpe de

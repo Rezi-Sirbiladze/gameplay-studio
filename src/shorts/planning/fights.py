@@ -45,22 +45,24 @@ def shootouts(shots: Sequence[int], playing: Sequence[bool],
 
 
 def sharp_fights(sharp: Sequence[float], playing: Sequence[bool],
-                 settings: DetectionSettings) -> List[Tuple[int, int]]:
+                 settings: DetectionSettings, shots: Sequence[int] = ()) -> List[Tuple[int, int]]:
     """Las peleas `(desde, hasta)`: la media de agudos (jugando) por encima de
-    `fight_sharp_ratio` × la mediana del vídeo, unidas si están cerca y con bastantes
-    segundos agudos. [] sin señal de agudos (cachés antiguas o vídeo sin audio)."""
-    return [(a, b) for a, b, _ in _fight_runs(sharp, playing, settings)]
+    `fight_sharp_ratio` × la mediana del vídeo, unidas si están cerca, con bastantes
+    segundos agudos y, si hay señal de golpes (`shots`), con golpes de verdad dentro.
+    [] sin señal de agudos (cachés antiguas o vídeo sin audio)."""
+    return [(a, b) for a, b, _ in _fight_runs(sharp, playing, settings, shots)]
 
 
 def fighting_seconds(sharp: Sequence[float], playing: Sequence[bool],
-                     settings: DetectionSettings) -> List[Tuple[int, int]]:
+                     settings: DetectionSettings, shots: Sequence[int] = ()) -> List[Tuple[int, int]]:
     """Dentro de las peleas, solo los ratos en que de verdad suena a pelea (sin las pausas de
     hasta `fight_join` s que unen una pelea). Witcher 1 (22 dic): un Short de 53:34 pillaba 13 s
     de «pelea» y era andar y saquear tras ella; los segundos agudos eran 9."""
-    return [run for _, _, runs in _fight_runs(sharp, playing, settings) for run in runs]
+    return [run for _, _, runs in _fight_runs(sharp, playing, settings, shots) for run in runs]
 
 
-def _fight_runs(sharp: Sequence[float], playing: Sequence[bool], settings: DetectionSettings):
+def _fight_runs(sharp: Sequence[float], playing: Sequence[bool], settings: DetectionSettings,
+                shots: Sequence[int] = ()):
     """(desde, hasta, rachas agudas dentro) de cada pelea."""
     total = min(len(sharp), len(playing))
     if total == 0:
@@ -89,4 +91,14 @@ def _fight_runs(sharp: Sequence[float], playing: Sequence[bool], settings: Detec
             runs[-1][2] += 1
         else:
             runs.append([second, second + 1, 1, [(second, second + 1)]])
-    return [(a, b, inside) for a, b, count, inside in runs if count >= settings.fight_min_sharp]
+    return [(a, b, inside) for a, b, count, inside in runs
+            if count >= settings.fight_min_sharp and _has_hits(shots, a, b, settings.fight_hit_share)]
+
+
+def _has_hits(shots: Sequence[int], start: int, end: int, share: float) -> bool:
+    """¿Suenan golpes secos en al menos `share` de los segundos? Una pelea se oye a golpes; un
+    motor o la lluvia, agudos pero seguidos. Sin la señal no se puede saber: vale."""
+    if not shots:
+        return True
+    window = shots[start:end]
+    return bool(window) and sum(1 for v in window if v > 0) >= share * len(window)

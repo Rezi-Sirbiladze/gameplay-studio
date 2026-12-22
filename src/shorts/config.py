@@ -105,6 +105,10 @@ class DetectionSettings:
     fight_join: int = 30                   # Une tramos de pelea separados por hasta esto (s): la misma pelea.
     fight_min_sharp: int = 15              # Una pelea tiene al menos estos segundos agudos (Witcher: andar
                                            # por la ciudad daba rachas de 6-7 s; las peleas, 30 o más).
+    fight_hit_share: float = 0.1           # …y en al menos esta parte de sus segundos suena algún golpe seco
+                                           # (`shots`). Witcher 1 y Apex: 18-60 %. GTA 3 (22 dic): el motor de
+                                           # la avioneta, la lluvia o los neumáticos suenan agudos pero sin un
+                                           # solo golpe (0 %) y no son peleas. Sin la señal (cachés viejas), no se mira.
     shot_second: int = 2                   # Tiroteo por el sonido: segundos con al menos estos golpes secos
     shot_join: int = 3                     # (`shots`), unidos si hay hasta estos s sin ellos,
     shot_peak: int = 6                     # con algún segundo de ráfaga (Apex 75: antes de una baja, 5-13;
@@ -156,11 +160,14 @@ class KillSettings:
 
     block: int = 60                        # Se lee por trozos de esto (s)...
     block_min_playing: float = 0.2         # ...con al menos esta parte jugando (con el HUD a la vista).
-    probe_blocks: int = 12                 # Primero los más ruidosos: sin una baja ahí, no se sigue.
+    probe_blocks: int = 8                  # Primero los de más disparos: sin una baja ahí, no se sigue.
     every: float = 2.0                     # Un fotograma cada tanto: el aviso dura 3-4 s.
     width: int = 1280                      # Ancho al que se lee: el aviso mide un 2,5 % del alto.
     crop: str = "iw/2:ih*0.36:iw/4:ih*0.49"   # La franja central baja: ahí sale en todos los que lo ponen.
     workers: int = 5
+    burst_shots: int = 3                   # Sin ráfagas de disparos (segundos con estos golpes secos)...
+    min_bursts: int = 10                   # ...al menos estas en todo el vídeo, no hay bajas que leer.
+                                           # Apex 75: 613; NTE 1: 344; Witcher 1: 174; GTA 3 9: 0.
     min_hud: float = 0.47                  # Baja tuya = con tu HUD a la vista (media de ±`hud_around` s).
     hud_around: int = 4                    # Ver jugar a otro da 0,43 y la repetición de cómo caes, 0,24;
                                            # las tuyas, de 0,51 para arriba (Apex 75, 15 avisos).

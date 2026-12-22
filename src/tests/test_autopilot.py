@@ -216,6 +216,18 @@ class AutopilotTest(unittest.TestCase):
         self.assertFalse(self.presenter.is_running())
         self.assertEqual(self.view.states()[0], StepState.FAILED)
 
+    def test_after_cancelling_it_starts_again_and_a_late_result_of_the_old_run_is_ignored(self):
+        self._choose()
+        self.presenter.on_create()
+        self.presenter.on_cancel()
+        self.presenter.on_shorts_finished(False)          # el proceso matado avisa tarde
+        self.assertEqual(self.view.states()[0], StepState.FAILED)
+        self.presenter.on_create()
+        self.assertEqual(self.steps.calls, ["shorts", "cancelar", "shorts"])
+        self.assertTrue(self.presenter.is_running())
+        self.presenter.on_shorts_finished(True)
+        self.assertEqual(self.view.states()[0], StepState.DONE)
+
     def test_shows_what_upload_all_will_do_only_with_a_video(self):
         self.presenter.on_plan_changed(["10 Shorts…"])
         self.assertEqual(self.view.plan, [])

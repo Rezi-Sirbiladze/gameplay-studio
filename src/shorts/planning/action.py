@@ -195,6 +195,34 @@ def avoid_cutting_speech(clip: Clip, voice: Sequence[float], snap: int, total: i
     return replace(clip, start=start, end=end)
 
 
+WORD_PAUSE = 0.5        # s de silencio que hacen falta junto al corte (entre frases, no en medio)
+
+
+def avoid_cutting_words(clip: Clip, words: Sequence[Tuple[float, float]], snap: int, total: int,
+                        pause: float = WORD_PAUSE) -> Clip:
+    """Como `avoid_cutting_speech`, con lo que dices palabra a palabra (Whisper), más fino que el
+    volumen del micro por segundo: un borde no cae dentro de una palabra, el Short no acaba justo
+    cuando empiezas a hablar ni empieza nada más acabar de hablar. Se mueve hacia fuera, hasta
+    `snap` s; si no hay pausa tan cerca, se queda donde estaba. (gta3 9: «aguanto un cohetazo»
+    empezaba en el segundo exacto en que acababa el Short de 4:02.)"""
+    if not words or snap <= 0:
+        return clip
+    near = [(a, b) for a, b in words if b > clip.start - snap - pause and a < clip.end + snap + pause]
+
+    def crossed(t: float) -> bool:
+        return any(a < t < b for a, b in near)
+
+    def free_end(t: int) -> bool:
+        return not crossed(t) and not any(t <= a < t + pause for a, _ in near)
+
+    def free_start(t: int) -> bool:
+        return not crossed(t) and not any(t - pause < b <= t for _, b in near)
+
+    end = next((e for e in range(clip.end, min(clip.end + snap, total) + 1) if free_end(e)), clip.end)
+    start = next((t for t in range(clip.start, max(clip.start - snap, 0) - 1, -1) if free_start(t)), clip.start)
+    return replace(clip, start=start, end=end)
+
+
 def _join(runs: Sequence[Tuple[int, int]], gap: int) -> List[Tuple[int, int]]:
     joined: List[Tuple[int, int]] = []
     for a, b in sorted(runs):

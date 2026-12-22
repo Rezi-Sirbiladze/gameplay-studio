@@ -32,6 +32,7 @@ from typing import List, Optional, Tuple
 
 from shorts.analysis.black_frames import runs_inside
 from shorts.config import AnalysisSettings, RenderSettings
+from shorts.disk_space import space_problem
 from shorts.ffmpeg import FFmpeg, FFmpegError
 from shorts.housekeeping import remove_stale_partials
 from shorts.planning import Clip, ClipKind
@@ -99,6 +100,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("Ningún tramo cae dentro del vídeo.", file=sys.stderr)
             return 1
         print(f"  Clips: {len(ranges)} {PIECE_KIND}")
+        problem = space_problem(args.salida, 2 * sum(p.end - p.start for p in ranges))   # trozos + montaje
+        if problem:
+            print(f"\nERROR: {problem}", file=sys.stderr)
+            return 1
         style = MontageKind(args.estilo) if args.estilo else None
         if style in SHORT_KINDS:                 # un Short vertical, no un montaje horizontal
             return _deaths_short(ffmpeg, args, ranges, destination, style.value)
@@ -124,6 +129,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("  (Los trozos no casaban: se ha recodificado el montaje entero.)")
     except FFmpegError as exc:
         print(f"\n{exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:        # disco lleno, sin permiso en la carpeta…: un aviso, no un traceback
+        print(f"\nERROR: {exc}", file=sys.stderr)
         return 1
     finally:
         _clean(work_dir)

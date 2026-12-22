@@ -59,7 +59,7 @@ class MontagePlanTest(unittest.TestCase):
         start = date(2026, 12, 22)
         self.assertEqual([(d - start).days for d in montage_days(start, 10, 3)], [2, 5, 7])
         self.assertEqual([(d - start).days for d in montage_days(start, 2, 3)], [1, 2, 3])   # nunca el día del capítulo
-        self.assertEqual([(d - start).days for d in montage_days(start, 0, 2)], [0, 1])
+        self.assertEqual([(d - start).days for d in montage_days(start, 0, 2)], [1, 2])   # sin Shorts: tampoco con el capítulo
         self.assertEqual(montage_days(start, 5, 0), [])
         self.assertEqual([(d - start).days for d in montage_days(start, 1, 1)], [1])   # NTE 20 dic: salía a la vez
         self.assertEqual(montage_title("", "historia"), "La historia")

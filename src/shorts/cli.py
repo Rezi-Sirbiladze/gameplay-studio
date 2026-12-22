@@ -132,10 +132,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     print(f"Vídeos a procesar: {len(videos)}  |  Salida: {settings.output_dir.resolve()}")
+    pipeline = ShortsPipeline(settings)
     try:
-        records = ShortsPipeline(settings).run(videos)
+        records = pipeline.run(videos)
     except FFmpegError as exc:
         print(f"\n{exc}", file=sys.stderr)
+        return 1
+    if pipeline.failed and len(pipeline.failed) == len(videos):
+        print(f"\nNo se pudo con ningún vídeo ({len(videos)}): mira los ERROR de arriba.", file=sys.stderr)
         return 1
 
     print(f"\nTerminado: {len(records)} Shorts. Informe: {settings.output_dir / 'informe_shorts.csv'}")

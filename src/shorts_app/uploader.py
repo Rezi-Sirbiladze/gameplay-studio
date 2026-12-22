@@ -87,68 +87,89 @@ def upload_all(items: Sequence[UploadItem], long_video: Optional[Path], uploader
         say(f"ERROR: {problem}")
         return 1
     playlists = _playlists(uploader, extras.playlist, say) if any(registry.get(i.file) is None for i in items) else []
-    pending: List[tuple] = []           # (id, imagen, título): miniaturas a poner cuando se procesen
-    schedule = Schedule()
+    run = _Run(uploader, registry, extras, playlists, say, _known_url(registry, long_video))
     total_bytes = sum(_size(item.file) for item in items) or 1
     done_bytes = 0
     uploaded, skipped, failed = 0, 0, 0
-    long_url = _known_url(registry, long_video)
     for number, item in enumerate(items, start=1):
         say(f"[{number}/{len(items)}] «{item.title}»")
         previous = registry.get(item.file)
         if previous:
             say(f"  Ya estaba subido: {previous.url}")
             skipped += 1
-        elif not item.file.is_file():
-            say(f"  ERROR en «{item.title}»: no existe {item.file}")
-            failed += 1
-            if item.kind == UploadKind.LONG:
-                say(LONG_FAILED)
-                break
         else:
-            if item.kind in (UploadKind.SHORT, UploadKind.MONTAGE):   # llevan el enlace al vídeo completo
-                item = _with_description(item, fill_long_link(item.description, long_url))
-            try:
-                video_id = uploader.upload(item, _progress_printer(say, done_bytes, total_bytes))
-            except PublishError as exc:
-                say(f"  ERROR en «{item.title}»: {exc}")
+            outcome = run.upload(item, _progress_printer(say, done_bytes, total_bytes))
+            if outcome == _DONE:
+                uploaded += 1
+            else:
                 failed += 1
-                if isinstance(exc, PublishStopped):
-                    say("Se para la subida: lo que falta se puede subir más tarde con el mismo botón.")
+                if outcome == _STOP:
                     break
                 if item.kind == UploadKind.LONG:
                     say(LONG_FAILED)
                     break
-            else:
-                record = UploadRecord(video_id, item.title, item.publish_at)
-                try:
-                    registry.record(item.file, record)
-                except OSError as exc:
-                    # Subido pero sin apuntar: seguir subiría luego todo dos veces. Se para y se dice.
-                    say(f"  Subido: {record.url}, pero no se pudo apuntar en el registro ({exc}).")
-                    say("Se para la subida para no repetir vídeos. Apunta ese enlace antes de volver a subir.")
-                    failed += 1
-                    break
-                uploaded += 1
-                when = f"programado {format_day(item.publish_at, schedule)}" if item.publish_at else "público"
-                say(f"  Subido: {record.url} · {when}")
-                if item.kind == UploadKind.LONG:
-                    long_url = record.url
-                if item.thumbnail:
-                    _put_thumbnail(uploader, video_id, item.thumbnail, say)
-                elif item.thumbnail_at is not None and extras.frames and extras.thumbnails_dir:
-                    image = extras.frames.frame(item.file, item.thumbnail_at,
-                                                extras.thumbnails_dir / f"{item.file.stem}.jpg")
-                    if image:
-                        pending.append((video_id, image, item.title))
-                _add_to_playlists(uploader, playlists, video_id, say)
         done_bytes += _size(item.file)
-    if pending:
-        _put_when_processed(uploader, pending, say, extras)
+    if run.pending:
+        _put_when_processed(uploader, run.pending, say, extras)
     summary = f"{uploaded} subidos" + (f", {skipped} ya estaban" if skipped else "") + \
               (f", {failed} con error" if failed else "")
     say(f"\nTerminado: {summary}.")
     return 1 if failed else 0
+
+
+_DONE, _FAILED, _STOP = "subido", "error", "parar"     # cómo acabó un vídeo (_STOP: no seguir con ninguno)
+
+
+class _Run:
+    """Lo que dura una tanda de subidas: el enlace del vídeo completo (en cuanto se sube, los
+    Shorts siguientes lo llevan), las listas y las miniaturas que esperan a que YouTube procese."""
+
+    def __init__(self, uploader: VideoUploader, registry: UploadRegistry, extras: Extras,
+                 playlists: List[str], say: Callable[[str], None], long_url: str) -> None:
+        self._uploader, self._registry, self._extras = uploader, registry, extras
+        self._playlists, self._say, self._long_url = playlists, say, long_url
+        self.pending: List[tuple] = []     # (id, imagen, título): miniaturas a poner cuando se procesen
+        self._schedule = Schedule()
+
+    def upload(self, item: UploadItem, on_progress: Callable[[int, int], None]) -> str:
+        say = self._say
+        if not item.file.is_file():
+            say(f"  ERROR en «{item.title}»: no existe {item.file}")
+            return _FAILED
+        if item.kind in (UploadKind.SHORT, UploadKind.MONTAGE):   # llevan el enlace al vídeo completo
+            item = _with_description(item, fill_long_link(item.description, self._long_url))
+        try:
+            video_id = self._uploader.upload(item, on_progress)
+        except PublishError as exc:
+            say(f"  ERROR en «{item.title}»: {exc}")
+            if isinstance(exc, PublishStopped):
+                say("Se para la subida: lo que falta se puede subir más tarde con el mismo botón.")
+                return _STOP
+            return _FAILED
+        record = UploadRecord(video_id, item.title, item.publish_at)
+        try:
+            self._registry.record(item.file, record)
+        except OSError as exc:
+            # Subido pero sin apuntar: seguir subiría luego todo dos veces. Se para y se dice.
+            say(f"  Subido: {record.url}, pero no se pudo apuntar en el registro ({exc}).")
+            say("Se para la subida para no repetir vídeos. Apunta ese enlace antes de volver a subir.")
+            return _STOP
+        when = f"programado {format_day(item.publish_at, self._schedule)}" if item.publish_at else "público"
+        say(f"  Subido: {record.url} · {when}")
+        if item.kind == UploadKind.LONG:
+            self._long_url = record.url
+        self._thumbnail(item, video_id)
+        _add_to_playlists(self._uploader, self._playlists, video_id, say)
+        return _DONE
+
+    def _thumbnail(self, item: UploadItem, video_id: str) -> None:
+        extras = self._extras
+        if item.thumbnail:
+            _put_thumbnail(self._uploader, video_id, item.thumbnail, self._say)
+        elif item.thumbnail_at is not None and extras.frames and extras.thumbnails_dir:
+            image = extras.frames.frame(item.file, item.thumbnail_at, extras.thumbnails_dir / f"{item.file.stem}.jpg")
+            if image:
+                self.pending.append((video_id, image, item.title))
 
 
 def _put_thumbnail(uploader: VideoUploader, video_id: str, image: Path, say: Callable[[str], None]) -> None:

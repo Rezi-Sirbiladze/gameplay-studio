@@ -116,7 +116,12 @@ class MontagePresenter:
         return self._job.is_running() or self._batch is not None
 
     def cancel(self) -> None:
-        self._job.cancel()
+        if self._job.is_running():
+            self._job.cancel()               # al terminar, `_on_job_finished` cierra la tanda
+        elif self._batch is not None:        # aún buscando carteles: la tanda se cierra aquí
+            self._batch.queue.clear()
+            self._batch.notes.append("parado")
+            self._finish_batch()
 
     def save_preferences(self) -> None:
         options = self._view.montage_options()
@@ -297,10 +302,18 @@ class MontagePresenter:
         tasks.run(lambda: deaths.read(video), done)
 
     def _after_deaths(self, video: Path, batch: _Batch) -> None:
-        """Ya buscadas (o falló la búsqueda: el resumen sale sin ellas). Sigue la tanda."""
-        if self._batch is batch and self._video == video:
-            self._view.show_result(None, "")
-            self._next_in_batch()
+        """Ya buscadas (o falló la búsqueda: el resumen sale sin ellas). Sigue la tanda. Si mientras
+        tanto se eligió otro vídeo, la tanda se cierra: si no, quedaba abierta para siempre y
+        «Crear todo» se quedaba en «Resumen…» sin acabar nunca."""
+        if self._batch is not batch:
+            return
+        if self._video != video:
+            batch.queue.clear()
+            batch.notes.append("se cambió de vídeo antes de empezar")
+            self._finish_batch()
+            return
+        self._view.show_result(None, "")
+        self._next_in_batch()
 
     def _next_in_batch(self) -> bool:
         """Lanza el siguiente montaje de la tanda que tenga trozos (True); si no queda, la cierra."""

@@ -28,6 +28,18 @@ class DeadTime:
         """True en cada segundo muerto del vídeo."""
         return [self._dead(second, signals) for second in range(signals.duration)]
 
+    def edge_seconds(self, signals: VideoSignals) -> List[bool]:
+        """Los segundos muertos para recortar los bordes de un Short: los de `seconds` más los que
+        son negro en al menos medio segundo (`blacks`, medido fotograma a fotograma). Un fundido
+        de 1 s no baja la media del segundo hasta «negro» y un Short empezaba con él (NTE 1,
+        1:18:41: 1,3 s de negro). Solo para los bordes: dentro del clip un fundido no estorba."""
+        dead = self.seconds(signals)
+        for start, end in signals.blacks or ():
+            for second in range(int(start), min(int(end) + 1, len(dead))):
+                if min(end, second + 1) - max(start, second) >= BLACK_SHARE:
+                    dead[second] = True
+        return dead
+
     def trim_edges(self, clip: Clip, dead: Sequence[bool]) -> Clip:
         """El mismo clip sin los segundos muertos de sus bordes (solo clips de un tramo)."""
         if clip.parts:
@@ -54,6 +66,7 @@ class DeadTime:
                 or (light is not None and light < self._d.dead_black))
 
 
+BLACK_SHARE = 0.5  # s de negro dentro de un segundo para que cuente como borde muerto
 DARKEST = 0.01   # por debajo, negro: no se amplifica más (el ruido del negro no es movimiento)
 
 

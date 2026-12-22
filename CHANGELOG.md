@@ -1,5 +1,188 @@
 # Changelog
 
+## App 0.77.1 — 22 dic 2026 (pines sin frases cortadas)
+- Los Shorts de pines de un vídeo comentado tampoco empiezan ni acaban a media frase (igual que los
+  del motor 3.33.0): si tu voz está pasada a texto, cada borde se mueve a la pausa más cercana,
+  hasta 5 s, sin pisar el pin de al lado. El registro lo dice («Sin cortar frases: …»). Test nuevo.
+- Revisado sin cambios: la hoja de contacto del resumen de GTA III con los cortes movidos (sin
+  negros ni menús), y NTE (sin voz) sale igual. No queda en el PC ningún vídeo de un juego tipo
+  Lords of the Fallen o Elden Ring para probar los jefes con barra abajo.
+
+## App 0.77.0 — 22 dic 2026 (resumen comentado sin palabras partidas)
+- **En el resumen de un vídeo comentado, muchos trozos empezaban o acababan a media palabra**:
+  en GTA III 9, 27 de los 96 bordes. Ahora, si tu voz está pasada a texto, cada borde que parte una
+  palabra se mueve al hueco entre palabras más cercano (hasta 2 s, antes hacia fuera para no perder
+  nada), sin pisar otro trozo, un menú ni una pantalla muerta. GTA III 9: queda 1 de 96 (sin hueco
+  cerca), el resumen dura 5 s más. Sin voz pasada a texto no cambia nada. Tests nuevos.
+
+## Motor 3.33.0 — 22 dic 2026 (Shorts comentados sin frases cortadas)
+- **En un vídeo comentado, un Short de acción podía empezar o acabar a mitad de frase.** Se miraba
+  el volumen del micro segundo a segundo, que no ve una frase que empieza justo en el corte ni una
+  dicha bajito. Ahora, si tu voz está pasada a texto, se usan las palabras de Whisper: un borde
+  nunca cae dentro de una palabra, el Short no acaba justo cuando empiezas a hablar ni empieza nada
+  más acabar de hablar (hace falta medio segundo de pausa). Se mueve hacia fuera, como mucho 5 s.
+- GTA III 9: el de 4:02 ahora acaba con «aguanto un cohetazo» (antes se cortaba justo al empezar);
+  el de 4:47, con «ahora sí, a 13 de vida, cuidado»; el de 1:13:44 empieza en «de momento no hemos
+  visto ningún coche así que se diferencie» (antes, en «…se diferencie»). Los demás, igual.
+  Tests nuevos con esos casos.
+
+## App 0.76.11 — 22 dic 2026 (títulos de Shorts)
+- **Dos Shorts con la misma persona hablando tenían el mismo título** («Mint · NTE #1» dos veces).
+  Ahora se numeran como los enemigos y las misiones: «Mint (1)», «Mint (2)». Igual si dos Shorts
+  son del mismo jefe.
+- **Títulos de más de 100 caracteres** (un capítulo de nombre muy largo más el jefe o quien habla):
+  YouTube los rechaza y «Subir todo» no subía nada. Ahora se acorta el nombre del capítulo con «…»
+  y se deja su «#N» del final; el número de «NTE #1 3» tampoco se pierde. Lo mismo en el título del
+  resumen y los montajes.
+- Encontrado con 1.500 vídeos al azar (capítulos y Shorts de todo tipo). Tests nuevos.
+
+## App 0.76.10 — 22 dic 2026 (6 Shorts al día)
+- **Con 6 Shorts al día, 8 Shorts salían en un solo día** (el reparto redondea) y, a las 20:00 cada
+  3 h, el primero caía a las 23:00 del día anterior: antes del primer día libre, y quizá antes
+  que el vídeo completo. Ahora un día nunca lleva más de los que caben desde las 00:00 (7 con la
+  hora de siempre): 8 Shorts = 4 + 4. Con 3 al día (lo normal) no cambia nada.
+- Encontrado con una prueba de 3.000 planes al azar (fuente del vídeo completo, momento, Shorts al
+  día, montajes): ningún otro problema. Lo único que coincide es un montaje a la misma hora que el
+  último Short del día, que ya se decidió dejar así.
+- El planificador del resumen, probado con 600 vídeos al azar (de 1 s a 1.000 s, sin capítulos,
+  sin escenas…): ningún error y todos los trozos dentro del vídeo.
+
+## App 0.76.9 — 22 dic 2026 (limpieza del subidor)
+- `uploader.upload_all` partido en pasos (`_Run.upload`: subir, apuntar, miniatura, lista): era una
+  función de 17 caminos. Sin cambios para ti; tests nuevos para los casos que no tenían (archivo
+  que ya no existe, vídeo completo borrado antes de subir, subido pero sin poder apuntarlo).
+- Revisado sin cambios: los capítulos escritos a mano se comprueban con las reglas de YouTube
+  (00:00, al menos 3, ≥10 s, con título); arranque de la app ~0,8 s de importaciones.
+
+## App 0.76.8 — 22 dic 2026 (subir sin internet)
+- **Sin internet a mitad de «Subir todo»:** cada vídeo esperaba unos 3 minutos de reintentos antes de
+  dar error y pasar al siguiente, que hacía lo mismo (media hora para 10 Shorts). Ahora, si YouTube
+  no responde tras los reintentos, la subida se para con «Mira la conexión a internet»; al volver a
+  pulsar «Subir todo» sigue desde lo que falte (lo subido está apuntado y no se repite).
+- La miniatura de un Short no puede tumbar la subida: si no se puede crear su carpeta o el
+  fotograma, se sube sin ella. Tests nuevos (fotograma vertical a 720×1280, red caída).
+
+## App 0.76.7 — 22 dic 2026 (avisos en vez de trazas)
+- Montajes y pines: si la carpeta de salida no se puede escribir (sin permiso, disco que se
+  desconecta…), sale «ERROR: …» en una línea en vez de una traza de Python. Test nuevo.
+- Revisado sin cambios: las cachés de nombres, muertes, partidas y zonas ya distinguen «leído y no
+  había nada» de «sin leer»; un JSON roto se ignora y se vuelve a leer.
+
+## Motor 3.32.2 — 22 dic 2026 (voz en silencio)
+- **Una pista de voz en la que no dices nada se pasaba a texto cada vez.** Whisper devolvía 0
+  palabras, se guardaba así, y al volver a leerlo «0 palabras» contaba como «no hecho»: cada «Crear
+  todo» repetía minutos de Whisper. Ahora una transcripción vacía guardada vale (y un archivo roto o
+  hecho con otro modelo se repite, como antes). Test nuevo.
+
+## App 0.76.6 — 22 dic 2026 (pines)
+- **Pines con el disco lleno:** antes de recortar se mira si caben, como los Shorts y los montajes,
+  y sale un aviso claro en vez de un error de ffmpeg por clip.
+- **Si no sale ningún pin, la app lo dice.** Antes terminaba «bien» con 0 Shorts aunque todos los
+  clips hubieran fallado.
+- El informe de pines se escribe de golpe (temporal + renombrar): la app nunca lee uno a medias.
+- Tests nuevos con ffmpeg de verdad: recortar dos pines, informe, repetir sin volver a codificar,
+  todos fallan y sin sitio en el disco.
+
+## App 0.76.5 — 22 dic 2026 (guardar con el archivo abierto)
+- **Guardar un archivo que otro proceso está leyendo en ese momento.** En Windows no se puede
+  sustituir un archivo abierto: si la app leía el registro de subidas, los capítulos o el informe
+  justo cuando el subidor o el editor de Shorts lo guardaban, fallaba con «acceso denegado» aunque un
+  instante después funcionase. Ahora se reintenta durante medio segundo (registro, capítulos,
+  borradores e informes de Shorts y de fails); si sigue ocupado, queda el archivo de antes entero.
+- Tests nuevos: la miniatura del vídeo largo de verdad (ffmpeg + Qt, carpeta con acentos: 1280×720,
+  menos de 2 MB, sin restos; un segundo fuera del vídeo da error sin dejar nada) y el reintento.
+
+## Motor 3.32.1 + App 0.76.4 — 22 dic 2026 (montajes sin Shorts; errores de ffmpeg cortos)
+- **Montajes el mismo día que el capítulo cuando no hay Shorts que subir** (p. ej. Apex, donde los
+  Shorts normales no se suben): el primero salía a la vez que el vídeo completo. Ahora, igual que con
+  Shorts, nunca el primer día: uno al día desde el siguiente.
+- **Errores de ffmpeg legibles.** Un clip fallido escribía en el registro el comando entero y todo lo
+  que decía ffmpeg (cientos de líneas); al abrir un vídeo roto, ese texto salía tal cual en la app.
+  Ahora: «ffmpeg falló:» y sus últimas 8 líneas, que es donde está el porqué.
+- Witcher 1 11 con el motor actual: los mismos 7 Shorts que con la 0.76.0 (5 peleas, 2 cinemáticas).
+
+## Motor 3.32.0 + App 0.76.3 — 22 dic 2026 (miniatura de Apex; disco lleno)
+- **Miniatura del vídeo largo de Apex 75 = el menú del lobby.** Sin Shorts normales (en Apex solo
+  salen los de bajas y fails), se usaba la mitad del primero, que junta trozos de 0:20 a 1:33: caía
+  entre partidas. Ahora un Short de trozos usa la mitad de su trozo del medio, y el de bajas va antes
+  que el de fails y las escenas. Apex 75: 53:28, en pleno anillo con el arma en la mano.
+- **Disco lleno.** Antes de hacer los Shorts (y cada montaje) se mira si caben: ~2 MB por segundo de
+  vídeo + 1 GB. Si no, un aviso claro («quedan 0,8 GB y hacen falta unos 1,6 GB…») en vez de un
+  error de ffmpeg por cada clip, y el motor acaba con error (la app lo dice: «No se terminaron los
+  Shorts»). Si todos los vídeos fallan, el `informe_shorts.csv` de antes ya no se borra (la app
+  perdía la lista de Shorts que sí estaban hechos).
+- Resúmenes rehechos con el motor actual y vistos fotograma a fotograma: GTA 3 9 (7:50, 48 trozos,
+  164 s de montaje) bien, persecuciones y misiones superadas/fallidas en orden; NTE 1 (10:28, 93
+  trozos, 246 s) con ~20 s de menús de personaje hacia 1:06, que en la app quita la búsqueda de
+  menús (en la prueba no se lanzó). Tiempos de «Crear todo» con el análisis hecho: Shorts ~60 s,
+  resumen 2,5-4 min; el análisis de un vídeo nuevo (11-14 min) sigue siendo lo más lento y está al
+  límite del PC (CPU y GPU al 100 %).
+- Comprobado con la búsqueda de menús de la app (ya guardada): en el resumen de NTE 1 desaparecen
+  los menús de personaje de 1:04-1:08 (la búsqueda marca 3858-4106 como menú). Tests nuevos: volver a
+  lanzar «Crear todo» tras pararlo (y que el aviso tardío del proceso parado no cuente) y el editor
+  de Shorts de verdad con ffmpeg (corta, guarda el original una sola vez, rechaza un tramo fuera del vídeo).
+- Docs: `05-como-iterar.md` explica `tools/comparar_juegos.py`; `09-calibrar-por-juego.md`, lo visto en GTA 3.
+- Probado también: vídeo de 8 y de 25 s, ruta con acentos y espacios («prueba ñá/vídeo corto.mkv»),
+  vídeo con 1 y con 3 pistas de audio: terminan bien, sin Shorts y sin errores.
+
+## App 0.76.2 — 22 dic 2026 (limpieza)
+- La tabla editable de Capítulos y de Publicar se monta en un solo sitio (`widgets/common.editable_table`):
+  era el mismo código copiado en las dos pantallas. Sin cambios para ti.
+- Revisado fotograma a fotograma con el motor 3.31.1: los 10 Shorts de GTA 3 9 (persecuciones,
+  choques, el tiroteo del muelle; ninguno empieza ni acaba en menú o negro) y los montajes de bajas y
+  fails de Apex 75 (todo acción; los fails, con su pantalla de eliminado). Rehacer los 10 Shorts de un
+  vídeo con el análisis guardado: unos 60 s.
+
+## Motor 3.31.1 — 22 dic 2026 (un Short no empieza en negro)
+- Revisando fotograma a fotograma: el diálogo de NTE 1 en 1:18:41 empezaba con 1,3 s de negro (el
+  fundido de entrada). La media del segundo no llegaba a «negro» y no se recortaba. Ahora, para
+  los bordes de los Shorts de cinemática, diálogo y acción, también cuenta un segundo con medio
+  segundo o más de negro (`blacks`, medido fotograma a fotograma). La nota del Short no cambia por
+  el recorte. En los cuatro juegos solo cambia ese Short (1:18:44, 16 s).
+- Descartado: quitar del resumen de Witcher 1 los destellos del inventario (1-4 s). Ninguna señal
+  los separa de las cinemáticas: «HUD lleno dentro de una cinemática» los encuentra en Witcher,
+  pero en NTE 1 marca 17 s de cinemáticas de verdad (escenas con mucho detalle).
+
+## Motor 3.31.0 — 22 dic 2026 (buscar bajas, más rápido)
+- Sin ráfagas de disparos no se buscan bajas en pantalla (`has_gunfire`: al menos 10 segundos
+  con 3 golpes secos o más). GTA 3 9 no tiene ninguna y se ahorra la lectura (47 s); Apex 75
+  tiene 613, NTE 1 344 y Witcher 1 174, así que en esos se busca como antes.
+- La prueba de si el juego anuncia bajas mira primero los minutos con más disparos (antes, los
+  más ruidosos) y lee 8 en vez de 12. Medido en el PC: NTE 1, 69 s (antes 75 s); Apex 75
+  encuentra 5 avisos ya en esos 8 trozos (sus 12 más ruidosos tenían 2 de sus bajas).
+
+## Motor 3.30.2 — 22 dic 2026 (una pelea suena a golpes; GTA 3 recupera su acción)
+- Probado lo de la 3.30 en otros juegos (Rezi: «prueba»). NTE 1: igual (no hay peleas por el
+  sonido). GTA 3 9: cambiaban LOS 7 Shorts de acción, a peor: las «peleas» eran el motor de la
+  avioneta (1:06-1:12), la lluvia y los neumáticos, que suenan agudos. Se perdían la persecución
+  con la policía (4:02, 4:47) y el tiroteo con el FBI en el muelle (45:10).
+- Regla genérica: una pelea por el sonido tiene que tener golpes secos (`shots`) en al menos el
+  10 % de sus segundos (`fight_hit_share`). Witcher 1 y Apex: 18-60 %; GTA 3: 0 %. Con eso, GTA 3
+  vuelve a sus 8 Shorts de acción de antes; Witcher 1 sigue con sus 5 peleas y Apex y NTE, igual.
+  También vale para el resumen (sus «peleas»). Cachés sin la señal: como antes.
+- Golpes secos: leyendo el audio a trozos de 5 min, el principio de cada trozo se comparaba con 0 y
+  podía contar un golpe falso. Ahora sigue desde la última muestra del trozo anterior.
+
+## App 0.76.1 — 22 dic 2026 (repaso de la semana antes de subir a GitHub; pedido por Rezi)
+- **«Crear todo» ya no se queda en «Resumen…» para siempre.** Si mientras se buscaban los carteles
+  del resumen se elegía otro vídeo, la tanda de montajes quedaba abierta y nunca acababa. Ahora se
+  cierra. «Parar» también la cierra si aún estaba buscando (antes solo paraba un montaje en marcha).
+- **Apex y otros juegos por partidas:** ya no se lee el enemigo de cada Short de acción (minutos
+  de lectura que luego se tiraban, porque ahí nunca se usa) y «Subir todo» no espera por ello.
+- Limpieza: un título fijo de montaje que ya no se usaba; un test que fallaba sin PySide6 se salta;
+  un import sobrante.
+- Comprobado: 738 tests en verde con PySide6 y las librerías de Google (los de ventana incluidos) y
+  la app arranca y abre un vídeo sin errores (Linux, sin pantalla).
+
+## App 0.76.0 — 22 dic 2026 (el enemigo en el título)
+- Los Shorts de acción se titulan con el enemigo que más se ve, leído de la pantalla: «Ghoul ·
+  The Witcher #11» en vez de «The Witcher #11 6». Si se repite entre Shorts, se numera como las
+  misiones («Fleder (1)»). También va en las etiquetas. Sin nombre fiable, el título de siempre.
+- Regla genérica (`domain/enemies.py`): texto corto que se mueve con el enemigo y se repite. Fuera:
+  HUD, avisos de combate («PARRY»), carteles del escenario (NTE) y apodos de otros jugadores.
+- En vídeos por partidas (Apex) no se usa nunca: serían nombres de otras personas.
+- Probado con fotogramas reales: Witcher 1, 5 de 5; Apex, GTA 3 y NTE, ningún nombre equivocado.
+
 ## App 0.75.0 — 22 dic 2026 («Crear todo» sin Shorts)
 - Con 0 Shorts de jugadas, los montajes (resumen, fails, bajas) ya no se saltaban en silencio:
   se crean igual. La app decía «Hecho» sin haber creado nada (Apex 75 con 3.29: 0 Shorts).

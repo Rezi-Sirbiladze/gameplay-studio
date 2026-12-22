@@ -83,13 +83,15 @@ def shots_per_second(pcm_file: Path, sample_rate: int, chunk_seconds: int = CHUN
     hop = max(1, int(sample_rate * SHOT_HOP))
     levels: List[np.ndarray] = []
     chunk = chunk_seconds * sample_rate
+    previous = 0.0           # última muestra del trozo anterior: sin ella, cada 5 min salía un «golpe» falso
     with pcm_file.open("rb") as fh:
         while True:
             samples = np.fromfile(fh, dtype="<i2", count=chunk)
             if len(samples) < hop:
                 break
             frames = len(samples) // hop
-            high = np.diff(samples.astype(np.float32), prepend=0.0)[: frames * hop].reshape(frames, hop)
+            high = np.diff(samples.astype(np.float32), prepend=previous)[: frames * hop].reshape(frames, hop)
+            previous = float(samples[-1])
             levels.append(10 * np.log10((high ** 2).mean(axis=1) + 1e-3))
             if len(samples) < chunk:
                 break

@@ -4,7 +4,7 @@ import unittest
 from shorts_app.domain.chapters import Chapter, ChapterKind
 from shorts_app.domain.notices import (MISSION_ICON, MissionEvent, apply_missions, loading_zones, mission_events,
                                        parse_notice)
-from shorts_app.domain.zone_names import LOADING, MISSION, TITLE, ZONE, ZoneEvent, apply_place_names
+from shorts_app.domain.zone_names import LOADING, MISSION, TITLE, ZoneEvent, apply_place_names
 
 
 def notices(*items):

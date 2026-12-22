@@ -5,7 +5,7 @@ from pathlib import Path
 
 from shorts.analysis import VideoSignals
 from shorts.analysis.audio import audio_roles
-from shorts.analysis.kill_reader import KillReader, blocks_to_read, save_kills, saved_kills
+from shorts.analysis.kill_reader import KillReader, blocks_to_read, has_gunfire, save_kills, saved_kills
 from shorts.config import DetectionSettings, KillSettings, ScoringSettings, SelectionSettings
 from shorts.detection import EventDetector
 from shorts.planning import ClipPlanner
@@ -123,6 +123,13 @@ class KillReaderTest(unittest.TestCase):
 
     def test_menus_are_not_read(self):
         self.assertEqual(blocks_to_read([t >= 60 for t in range(120)], [-30.0] * 120, KillSettings()), [60])
+        self.assertTrue(has_gunfire([], KillSettings()))                  # caché vieja: se busca
+        self.assertFalse(has_gunfire([1, 2] * 3000, KillSettings()))      # GTA 3: golpes sueltos, sin ráfagas
+        self.assertTrue(has_gunfire([0] * 3000 + [4] * 10, KillSettings()))
+        loud_first = [-10.0] * 60 + [-30.0] * 60
+        self.assertEqual(blocks_to_read([True] * 120, loud_first, KillSettings()), [0, 60])
+        shots = [0] * 60 + [3] * 60                         # los disparos mandan sobre el ruido
+        self.assertEqual(blocks_to_read([True] * 120, loud_first, KillSettings(), shots), [60, 0])
 
     def test_they_are_kept_next_to_the_analysis(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,6 +220,22 @@ class ShootoutsTest(unittest.TestCase):
         self.assertEqual(len(shots), 6)
         self.assertEqual(shots[3], 5)
         self.assertEqual(sum(shots) - shots[3], 0)
+
+    def test_no_fake_shot_where_a_chunk_starts(self):
+        """Se lee a trozos de 5 min: el salto entre el final de uno y el principio del otro no es
+        un golpe (antes se comparaba la primera muestra con 0)."""
+        import tempfile
+        import numpy as np
+        from shorts.analysis.audio import shots_per_second
+        rate = 8000
+        audio = np.full(rate * 6, 9000.0)                 # nivel alto y quieto: sin agudos, sin golpes
+        audio[: rate] = np.random.default_rng(1).normal(0, 50, rate)   # 1 s casi en silencio
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.raw"
+            audio.astype("<i2").tofile(path)
+            whole = shots_per_second(path, rate)
+            chunked = shots_per_second(path, rate, chunk_seconds=2)
+        self.assertEqual(chunked, whole)
 
 
 class KillFightPlaysTest(unittest.TestCase):

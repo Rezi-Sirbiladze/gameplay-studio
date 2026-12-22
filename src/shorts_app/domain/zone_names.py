@@ -333,11 +333,10 @@ def _apply_titles(chapters: Sequence[Chapter], titles: Sequence[ZoneEvent],
     """La cinemática con título se llama así y se queda con los capítulos de serie que la siguen
     (explorar, conversación, cinemática) hasta el siguiente título, jefe o capítulo escrito a mano."""
     ordered = _anchor_titles(sorted(chapters, key=lambda c: c.start), titles)
-    ends = [c.start for c in ordered[1:]] + [duration]
     result: List[Chapter] = []
     used: List[str] = []
     mission = False                      # dentro de una misión: los de serie se juntan con ella
-    for chapter, end in zip(ordered, ends):
+    for chapter in ordered:
         candidates = [t for t in titles if chapter.kind == ChapterKind.CINEMATIC
                       and -OPENING_BEFORE <= t.second - chapter.start <= OPENING_AFTER]
         # El que más se leyó (un subtítulo o una lectura suelta del HUD salen menos veces).

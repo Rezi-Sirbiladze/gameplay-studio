@@ -8,15 +8,15 @@ from typing import List, Optional
 
 from PySide6.QtCore import QDate, QLocale, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QScrollArea, QSpinBox, QSplitter, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ...domain import Progress
 from ...domain.publishing import MAX_SHORTS_PER_DAY, LongSource, LongTiming
 from ...presenters.views import AccountState, PublishRow, PublishSettings
 from ..theme import Palette, icon
-from .common import SectionHeader, StatusLine, as_card, icon_button, label_with_help, muted_label
+from .common import SectionHeader, StatusLine, as_card, editable_table, icon_button, label_with_help, muted_label
 from .progress_panel import ProgressPanel
 
 _HEADERS = ("", "", "Título", "Tipo", "Momento", "Día")
@@ -296,13 +296,7 @@ class PublishPage(QWidget):
         self._cover_note.setWordWrap(True)
         self._set_cover = QCheckBox("Ponerla en YouTube al subir el vídeo completo")
 
-        self._table = QTableWidget(0, len(_HEADERS))
-        self._table.setHorizontalHeaderLabels(_HEADERS)
-        self._table.verticalHeader().setVisible(False)
-        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self._table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
-                                    | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self._table = editable_table(_HEADERS)
         header = self._table.horizontalHeader()
         self._table.setWordWrap(False)   # títulos en una línea («…» si no caben; el entero en el tooltip)
         self._table.setIconSize(_THUMB)

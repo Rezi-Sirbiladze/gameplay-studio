@@ -41,6 +41,7 @@ from .services.upload_registry import REGISTRY_FILE, JsonUploadRegistry
 from .services.contracts import YouTubeAccount
 from .services.unavailable_account import UnavailableYouTubeAccount
 from .services.suggestion_provider import CachedSignalsSuggestionProvider
+from .services.enemy_reader import CachedEnemyReader, OcrEnemyReader
 from .services.speaker_reader import CachedSpeakerReader, OcrSpeakerReader
 from .services.system_shell import DesktopShell
 from .services.text_reader import default_recognizer
@@ -100,9 +101,11 @@ class _AutopilotSteps:
         return self._main.is_busy() or self._montage.is_busy() or self._publish.is_busy()
 
     def cancel_all(self) -> None:
-        for part in (self._main, self._montage, self._publish):
+        for part in (self._main, self._publish):
             if part.is_busy():
                 part.cancel()
+        if self._montage.is_working():      # también con la tanda esperando a los carteles
+            self._montage.cancel()
 
 
 @dataclass
@@ -175,6 +178,7 @@ def build_app(data_dir: Path) -> App:
         shell=shell,
         thumbnails=FFmpegThumbnails(),
         speakers=CachedSpeakerReader(OcrSpeakerReader(recognizer), data_dir / "personajes" / "leidos.json"),
+        enemies=CachedEnemyReader(OcrEnemyReader(recognizer), data_dir / "personajes" / "enemigos.json"),
         editor=window.clip_edit_requested.emit,   # el mismo camino que las otras listas de Shorts
         covers=QtLongThumbnailMaker(),
         summary_covers=QtSummaryThumbnailMaker(),

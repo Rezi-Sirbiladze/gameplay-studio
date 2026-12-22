@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .formatting import format_hms
 
@@ -43,7 +43,6 @@ KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento
 _FIXED_ICONS = {"intro": "🎮", "outro": "👋", "fallo": "❌"}
 
 # Tipo de trozo → tipo de capítulo cuyo nombre lleva (valores de domain.chapters.ChapterKind).
-_FIXED_TITLES: Dict[str, str] = {}
 _NAMED_KINDS = {"jefe": "jefe", "cine": "cine", "dialogo": "dialogo"}
 
 
@@ -172,9 +171,7 @@ def named_pieces(pieces: Sequence[MontagePiece], chapters: Sequence[Tuple],
     named = []
     for piece in pieces:
         title, icon = "", ""
-        if piece.kind in _FIXED_TITLES:           # las muertes van juntas al final: «Muertes»
-            title = _FIXED_TITLES[piece.kind]
-        elif by_act and piece.kind not in ("intro", "outro"):      # resumen por actos: todo lleva el de su acto
+        if by_act and piece.kind not in ("intro", "outro"):      # resumen por actos: todo lleva el de su acto
             current = [c for c in ordered if c[0] <= piece.start + 1]
             title, icon = (current[-1][2].strip(), current[-1][3]) if current else ("", "")
         elif piece.kind in _NAMED_KINDS:

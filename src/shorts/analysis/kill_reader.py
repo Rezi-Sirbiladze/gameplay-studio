@@ -2,7 +2,7 @@
 
 Los avisos salen en la mitad central, bajo la mira, 3-4 s: basta un fotograma cada 2 s de esa
 franja. Leer es lento (unos 10 min por hora y media de vídeo), así que primero se miran los
-minutos con más ruido: si ahí no hay ni una baja, el juego no las anuncia y no se sigue. Solo
+minutos con más disparos: si ahí no hay ni una baja, el juego no las anuncia y no se sigue. Solo
 en vídeos con HUD (un juego de disparos lo tiene) y una vez por vídeo: se guarda junto a la
 caché del análisis. Sin `rapidocr_onnxruntime`, los Shorts salen como siempre.
 """
@@ -32,16 +32,28 @@ def available() -> bool:
         return False
 
 
-def blocks_to_read(playing: Sequence[bool], loudness: Sequence[float], settings: KillSettings) -> List[int]:
-    """Los trozos con juego (segundo en que empieza cada uno), los más ruidosos primero."""
+def blocks_to_read(playing: Sequence[bool], loudness: Sequence[float], settings: KillSettings,
+                   shots: Sequence[int] = ()) -> List[int]:
+    """Los trozos con juego (segundo en que empieza cada uno): primero los de más golpes secos
+    (disparos) y, a igualdad, los más ruidosos. Apex 75: de sus 15 bajas, 4 caen en los 8 trozos
+    con más disparos y solo 1 en los 8 más ruidosos. Cachés sin golpes: solo el ruido."""
     size, total = settings.block, len(playing)
     found = []
     for start in range(0, total, size):
         seconds = [t for t in range(start, min(start + size, total)) if playing[t]]
         if len(seconds) >= settings.block_min_playing * size:
             level = [loudness[t] for t in seconds if t < len(loudness)]
-            found.append((-(sum(level) / len(level)) if level else 0.0, start))
-    return [start for _, start in sorted(found)]
+            hits = sum(shots[start:start + size])
+            found.append((-hits, -(sum(level) / len(level)) if level else 0.0, start))
+    return [start for _, _, start in sorted(found)]
+
+
+def has_gunfire(shots: Sequence[int], settings: KillSettings) -> bool:
+    """Si en el vídeo suenan ráfagas de disparos: sin ellas no hay bajas que buscar y se ahorra la
+    lectura (unos 50 s en GTA 3 9). Cachés sin la señal: se busca, como antes."""
+    if not shots:
+        return True
+    return sum(1 for v in shots if v >= settings.burst_shots) >= settings.min_bursts
 
 
 class KillReader:
@@ -54,8 +66,8 @@ class KillReader:
         self._log = log
 
     def read(self, video: Path, playing: Sequence[bool], loudness: Sequence[float],
-             hud: Sequence[float]) -> List[Kill]:
-        blocks = blocks_to_read(playing, loudness, self._s)
+             hud: Sequence[float], shots: Sequence[int] = ()) -> List[Kill]:
+        blocks = blocks_to_read(playing, loudness, self._s, shots)
         first, rest = blocks[:self._s.probe_blocks], blocks[self._s.probe_blocks:]
         with tempfile.TemporaryDirectory(prefix="shorts_bajas_") as tmp, \
                 ThreadPoolExecutor(max_workers=self._s.workers) as pool:

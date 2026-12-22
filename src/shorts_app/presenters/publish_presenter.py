@@ -13,17 +13,19 @@ import re
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.chapters import VideoChapters, format_timestamp
 from ..domain.long_thumbnail import ThumbnailPlan, plan_thumbnail, thumbnail_file_name
+from ..domain.enemies import ENEMY_KINDS
+from ..domain.matches import is_match_video
 from ..domain.speakers import SPEAKER_KINDS
 from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
                                  ShortCandidate, UploadItem, UploadKind, build_plan, earliest_day, first_free_day,
                                  format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, next_long_title, ordered_shorts, parse_video_id, plan_problems,
                                  propose_short_titles, repeated_moments, short_boss, youtube_url)
 from ..services.contracts import (BackgroundTasks, LongThumbnailMaker, SummaryThumbnailMaker, PreferencesStore, PublishDraftStore, PublishError, ShortsRunner, SystemShell,
-                                  SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
+                                  EnemyReader, NameReader, SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
 from ..services.upload_progress import UploadProgressParser
 from ..domain.plan_overview import PlanContext, describe_plan
 from .summary_cover import SummaryCover
@@ -35,7 +37,7 @@ KIND_LABELS = {"jefe": "Jefe", "cine": "Cinemática", "dialogo": "Conversación"
 LONG_LABEL = "Vídeo completo"
 NO_VIDEO = "Elige un vídeo (no una carpeta) en la columna de la izquierda."
 NO_SHORTS = "No hay Shorts de este vídeo en la carpeta de salida: genéralos o recorta pines antes."
-READING_SPEAKERS = "Leyendo en el vídeo quién habla en los Shorts de conversación y cinemática…"
+READING_NAMES = "Leyendo en el vídeo los nombres de personajes y enemigos de los Shorts…"
 NEED_CREDENTIALS = ("Falta el archivo de credenciales de Google Cloud. Sigue la guía (icono ?) y "
                     "elígelo con «Elegir archivo…».")
 
@@ -59,7 +61,8 @@ class PublishPresenter:
                  covers: Optional[LongThumbnailMaker] = None,
                  preferences: Optional[PreferencesStore] = None,
                  montages_reader: Optional[MontagesReader] = None,
-                 summary_covers: Optional[SummaryThumbnailMaker] = None) -> None:
+                 summary_covers: Optional[SummaryThumbnailMaker] = None,
+                 enemies: Optional[EnemyReader] = None) -> None:
         self._view = view
         self._account = account
         self._tasks = tasks
@@ -84,12 +87,12 @@ class PublishPresenter:
         self._cover_busy = False
         self._cover_note = ""
         self._thumbs: Dict[Path, Optional[Path]] = {}   # Short → su fotograma (None = aún no / no se pudo)
-        self._speaker_reader = speakers if speakers is not None and speakers.available else None
-        self._speakers: Dict[Path, List[str]] = {}     # Short → quién habla (por ruta: otras salidas
-                                                         # tienen Shorts con el mismo nombre)
+        self._name_readers = _readers_by_kind({SPEAKER_KINDS: speakers, ENEMY_KINDS: enemies})
+        self._names: Dict[Path, List[str]] = {}        # Short → quién habla o el enemigo (por ruta:
+                                                         # otras salidas tienen Shorts con el mismo nombre)
         self._shown = False                             # hasta abrir la pestaña no se lee nada
-        self._speakers_asked: Set[Path] = set()         # Shorts ya pedidos (leídos o leyéndose)
-        self._reading_speakers = False
+        self._names_asked: Set[Path] = set()         # Shorts ya pedidos (leídos o leyéndose)
+        self._reading_names = False
         self._job = JobMonitor(runner, view, self._on_upload_finished, UploadProgressParser)
         self._video: Optional[Path] = None
         self._output: Optional[Path] = None
@@ -167,7 +170,7 @@ class PublishPresenter:
             if short.file not in self._thumbs:
                 self._thumbs[short.file] = None
                 self._thumbnails.request(short.file, thumbnail_second(short), self._on_thumbnail)
-        self._read_speakers()
+        self._read_names()
         self._make_cover()
         self._show()
         if self._channel:
@@ -184,10 +187,10 @@ class PublishPresenter:
         self._editor(short.file)
 
     def on_short_changed(self, file: Path) -> None:
-        """Un Short se volvió a cortar (editor): su miniatura, su momento y quién habla son otros."""
+        """Un Short se volvió a cortar (editor): su miniatura, su momento y sus nombres son otros."""
         self._thumbs.pop(file, None)
-        self._speakers.pop(file, None)
-        self._speakers_asked.discard(file)
+        self._names.pop(file, None)
+        self._names_asked.discard(file)
         self.refresh()
 
     # --- miniatura del vídeo largo (automática) ----------------------------------------------
@@ -237,24 +240,26 @@ class PublishPresenter:
         if file and file.is_file():
             self._shell.open_path(file)
 
-    # --- quién habla (lector de texto, en segundo plano y guardado en disco) ------------------
-    def _read_speakers(self) -> None:
-        """Una sola tarea de fondo para todos los Shorts de conversación/cinemática que falten."""
-        if self._speaker_reader is None or self._reading_speakers or self._video is None or not self._shown:
+    # --- quién habla y contra quién se lucha (lector de texto, en segundo plano y en disco) ----
+    def _read_names(self) -> None:
+        """Una sola tarea de fondo para todos los Shorts con lector de nombres que falten."""
+        if self._reading_names or self._video is None or not self._shown:
             return
-        pending = [s for s in self._shorts if s.kind in SPEAKER_KINDS and s.file not in self._speakers_asked]
+        skip = ENEMY_KINDS if is_match_video(self._chapter_list().chapters) else ()   # ver `_enemies`
+        pending = [s for s in self._shorts if s.kind in self._name_readers and s.kind not in skip
+                   and s.file not in self._names_asked]
         if not pending:
             return
-        self._speakers_asked.update(s.file for s in pending)
-        self._reading_speakers = True
-        video, reader = self._video, self._speaker_reader
-        self._tasks.run(lambda: {s.file: reader.read(video, s.start, s.end) for s in pending},
-                        self._on_speakers)
+        self._names_asked.update(s.file for s in pending)
+        self._reading_names = True
+        video, readers = self._video, self._name_readers
+        self._tasks.run(lambda: {s.file: readers[s.kind].read(video, s.start, s.end) for s in pending},
+                        self._on_names)
 
-    def _on_speakers(self, found: Optional[Dict[Path, List[str]]], error: str) -> None:
-        self._reading_speakers = False
-        self._speakers.update({file: names for file, names in (found or {}).items() if names})
-        self._read_speakers()      # por si llegaron Shorts nuevos mientras tanto
+    def _on_names(self, found: Optional[Dict[Path, List[str]]], error: str) -> None:
+        self._reading_names = False
+        self._names.update({file: names for file, names in (found or {}).items() if names})
+        self._read_names()         # por si llegaron Shorts nuevos mientras tanto
         self._show()
 
     def _on_thumbnail(self, video: Path, image: Optional[Path]) -> None:
@@ -401,7 +406,7 @@ class PublishPresenter:
         """Qué falta por preparar antes de subir (títulos con nombres, miniaturas, el capítulo
         anterior…), o "" si ya está todo. Subir antes dejaría títulos o miniaturas a medias."""
         waiting = [what for what, busy in (
-            ("quién habla en los Shorts", self._reading_speakers),
+            ("los nombres de personajes y enemigos", self._reading_names),
             ("la miniatura del vídeo completo", self._cover_busy),
             ("la miniatura del resumen", bool(self._summary_cover and self._summary_cover.busy)),
             ("el capítulo anterior", self._previous_busy),
@@ -637,9 +642,15 @@ class PublishPresenter:
                  + ([self._video] if self._video else []))
         return {f: record.url for f in files if (record := self._registry.get(f))}
 
-    def _speakers_by_name(self) -> Dict[str, List[str]]:
-        """Quién habla en los Shorts de ESTA salida, por nombre de archivo (como el borrador)."""
-        return {s.file.name: self._speakers[s.file] for s in self._shorts if s.file in self._speakers}
+    def _names_of(self, kinds: Sequence[str]) -> Dict[str, List[str]]:
+        """Los nombres leídos en los Shorts de ESTA salida de esos tipos, por nombre de archivo
+        (como el borrador): quién habla (`SPEAKER_KINDS`) o el enemigo (`ENEMY_KINDS`)."""
+        return {s.file.name: self._names[s.file] for s in self._shorts
+                if s.kind in kinds and s.file in self._names}
+
+    def _enemies(self) -> Dict[str, List[str]]:
+        """En una partida en línea, ninguno: sería el apodo de otra persona en un título público."""
+        return {} if is_match_video(self._chapter_list().chapters) else self._names_of(ENEMY_KINDS)
 
     def _chapter_list(self) -> VideoChapters:
         return self._chapters() or VideoChapters(0, ())
@@ -647,7 +658,7 @@ class PublishPresenter:
     def _proposed_titles(self) -> Dict[str, str]:
         ordered = ordered_shorts(self._shorts, self._draft.order)
         return propose_short_titles(self._title_base(), ordered, self._chapter_list().chapters,
-                                    self._speakers_by_name())
+                                    self._names_of(SPEAKER_KINDS), self._enemies())
 
     def _plan(self) -> List[UploadItem]:
         day = self._first_day()
@@ -656,7 +667,8 @@ class PublishPresenter:
         chapters = self._chapter_list()
         items = build_plan(self._draft, self._video, chapters.text, self._shorts, chapters.chapters, day,
                            self._schedule, uploaded=set(self._uploaded()), existing_long=self._existing,
-                           speakers=self._speakers_by_name(), montages=self._montages, previous=self._previous)
+                           speakers=self._names_of(SPEAKER_KINDS), enemies=self._enemies(),
+                           montages=self._montages, previous=self._previous)
         summary = self._summary_cover.image if self._summary_cover else None
         long_cover = self._cover if self._draft.set_thumbnail else None
         return [replace(i, thumbnail=long_cover) if i.kind == UploadKind.LONG and long_cover
@@ -743,7 +755,7 @@ class PublishPresenter:
             problems = [NO_VIDEO]
         elif not self._shorts:
             problems = [NO_SHORTS, *problems]
-        reading = [READING_SPEAKERS] if self._reading_speakers else []
+        reading = [READING_NAMES] if self._reading_names else []
         self._view.show_problems(problems + self._unnamed_bosses() + reading)
         ready = bool(items) and not self._blockers(items) and not self.is_busy()
         label = f"Subir y programar {len(items)} vídeo{'' if len(items) == 1 else 's'}" if items else "Subir y programar"
@@ -815,6 +827,12 @@ class PublishPresenter:
 
 
 STALE_MONTAGE = "No se sube: es de unos Shorts anteriores"
+
+
+def _readers_by_kind(readers: Mapping[Sequence[str], Optional[NameReader]]) -> Dict[str, NameReader]:
+    """Tipo de Short → quién lee sus nombres (sin los lectores que no están instalados)."""
+    return {kind: reader for kinds, reader in readers.items() if reader is not None and reader.available
+            for kind in kinds}
 
 
 def _cover_note(plan: ThumbnailPlan) -> str:

@@ -6,12 +6,12 @@ from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QMessageBox,
-                               QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QMessageBox,
+                               QPlainTextEdit, QSplitter, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 from ...domain.chapters import ICONS, Chapter, format_timestamp
-from .common import SectionHeader, as_card, StatusLine, icon_button, muted_label, section_label
+from .common import SectionHeader, as_card, StatusLine, editable_table, icon_button, muted_label, section_label
 
 _HEADERS = ("Tiempo", "Icono", "Título")
 _TIME, _ICON, _TITLE = range(3)
@@ -32,13 +32,7 @@ class ChaptersPage(QWidget):
         super().__init__(parent)
         self._starts: List[int] = []
         self._message = muted_label("")
-        self._table = QTableWidget(0, len(_HEADERS))
-        self._table.setHorizontalHeaderLabels(_HEADERS)
-        self._table.verticalHeader().setVisible(False)
-        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self._table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
-                                    | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self._table = editable_table(_HEADERS)
         header = self._table.horizontalHeader()
         header.setSectionResizeMode(_TIME, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(_ICON, QHeaderView.ResizeMode.ResizeToContents)

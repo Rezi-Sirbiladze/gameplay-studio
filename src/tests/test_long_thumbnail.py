@@ -1,6 +1,7 @@
 """Miniatura automática del vídeo largo: qué momento y texto, cómo llega a la subida."""
 from __future__ import annotations
 
+import importlib.util
 import io
 import tempfile
 import unittest
@@ -41,6 +42,16 @@ class ThumbnailPlanTest(unittest.TestCase):
                   ShortCandidate(Path("a1.mp4"), "accion", 242, 272, 1.7),
                   ShortCandidate(Path("a2.mp4"), "accion", 1597, 1624, 2.4)]
         self.assertEqual(plan_thumbnail(shorts, CHAPTERS), ThumbnailPlan(1610, around=4))
+
+    def test_a_short_of_pieces_uses_one_of_its_pieces(self):
+        """Apex 75 (22 dic): sin más Shorts que los de bajas y fails, la mitad de 3:00-78:00 caía en
+        el menú del lobby entre partidas."""
+        fails = ShortCandidate(Path("f.mp4"), "fails", 180, 4680, parts=((180, 186), (2000, 2006), (4674, 4680)))
+        kills = ShortCandidate(Path("k.mp4"), "bajas", 800, 5480, parts=((800, 806), (1455, 1462), (5474, 5480)))
+        plan = plan_thumbnail([fails, kills], [])
+        self.assertEqual(plan.second, 1458)                  # las bajas antes que los fails, dentro de un trozo
+        self.assertEqual(plan_thumbnail([fails], []).second, 2003)
+        self.assertLessEqual(plan.around, 2)
 
     def test_caption_lines(self):
         self.assertEqual(caption_lines("Mint"), ["MINT"])
@@ -203,6 +214,7 @@ class MissionTitleAndSharpnessTest(unittest.TestCase):
         self.assertEqual(mission_name([Chapter(100, "🎬", "Grand Theft Aero", ChapterKind.CINEMATIC)], 200),
                          "Grand Theft Aero")
 
+    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "sin PySide6")
     def test_a_moved_frame_is_less_sharp(self):
         from PySide6.QtGui import QImage
         from shorts_app.services.long_thumbnail_maker import sharpness

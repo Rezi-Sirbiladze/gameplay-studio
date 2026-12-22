@@ -791,6 +791,27 @@ class SummaryDeathsTest(unittest.TestCase):
         self.assertEqual(self.seen[-1], [50])
         self.assertEqual(self.deaths.reads, 1)
 
+    def test_other_video_while_searching_closes_the_batch(self):
+        """Antes la tanda quedaba abierta para siempre y «Crear todo» no acababa nunca."""
+        finished = []
+        self.presenter.add_batch_listener(finished.append)
+        self.presenter.on_context_changed(self.video, self.out)
+        self.presenter.on_shorts_generated(self.video, self.out)
+        self.presenter.on_context_changed(self.out / "otro.mkv", self.out)
+        self.tasks.finish()
+        self.assertEqual((finished, self.runner.request, self.presenter.is_working()), ([[]], None, False))
+
+    def test_cancel_while_searching_closes_the_batch(self):
+        finished = []
+        self.presenter.add_batch_listener(finished.append)
+        self.presenter.on_context_changed(self.video, self.out)
+        self.presenter.on_shorts_generated(self.video, self.out)
+        self.assertTrue(self.presenter.is_working())
+        self.presenter.cancel()
+        self.assertEqual((finished, self.presenter.is_working()), ([[]], False))
+        self.tasks.finish()                                      # la búsqueda acaba después: nada más
+        self.assertIsNone(self.runner.request)
+
     def tearDown(self):
         self._tmp.cleanup()
 

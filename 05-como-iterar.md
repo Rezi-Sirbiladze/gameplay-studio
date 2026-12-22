@@ -39,6 +39,12 @@ Resume en una tabla (como en [04-historial.md](04-historial.md)) y añade una fi
   la caché sin tocar el vídeo: `py tools\senales.py "<salida>\.cache\<video>.json"` imprime
   el plan, y con `--desde 0:43:20 --hasta 0:43:45` las señales segundo a segundo de ese tramo.
   Compáralo con lo que se ve en los fotogramas y ajusta hasta que cuadre.
+- **Probar el cambio en todos los juegos antes de darlo por bueno:** `py tools\comparar_juegos.py
+  "<salida>\nte 1" "<salida>\gta3 9" "<salida>\witcher1 11" "<salida>\apex 75"` lista los Shorts
+  que saldrían en cada uno desde sus cachés (en segundos). Guarda la salida antes y después del
+  cambio y compáralas: una regla afinada con un solo juego puede estropear otro (motor 3.30.2:
+  la de peleas cambió los 7 Shorts de acción de GTA 3 a peor). `--sin-peleas` apaga la regla de
+  peleas por el sonido.
 - **Medir antes de cambiar:** extrae el fotograma problemático del vídeo original a
   640x360 en gris y pásalo por el analizador para ver qué filas disparan y con qué valores.
 - **Cambios genéricos siempre** (ver [CLAUDE.md](CLAUDE.md)): nada de colores, textos ni

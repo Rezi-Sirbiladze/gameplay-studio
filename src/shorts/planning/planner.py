@@ -18,18 +18,21 @@ Las cinemáticas y la acción no empiezan ni terminan en segundos muertos
 from __future__ import annotations
 
 import math
-from typing import FrozenSet, List, Optional, Sequence
+from typing import FrozenSet, List, Optional, Sequence, Tuple
 
 from ..analysis import VideoSignals
 from ..config import DetectionSettings, ScoringSettings, SelectionSettings
 from ..detection import EventDetector, Interval, split_by_flag
-from .action import ActionScorer, avoid_cutting_speech, percentile_ranks
+from .action import ActionScorer, avoid_cutting_speech, avoid_cutting_words, percentile_ranks
 from .boss import BossClipBuilder
 from .dead_time import DeadTime, lit_change
 from .fights import fighting_seconds, playing_seconds
 from .models import Clip, ClipKind
 from .scenes import SceneContext, SceneScorer
 from .selection import ClipSelector
+
+WORD_EXTRA_SNAP = 2     # con palabras se busca la pausa un poco más lejos: sabemos dónde acaba cada frase
+
 
 class ClipPlanner:
     def __init__(self, detection: DetectionSettings, scoring: ScoringSettings,
@@ -45,11 +48,13 @@ class ClipPlanner:
         self._selector = ClipSelector(selection or SelectionSettings())
 
     def plan(self, signals: VideoSignals, exclaimed: Sequence[bool] = (),
-             kills: Sequence[int] = ()) -> List[Clip]:
+             kills: Sequence[int] = (), words: Sequence[Tuple[float, float]] = ()) -> List[Clip]:
         """`exclaimed`: segundos en que dices una palabra de reacción (`speech.exclamation_seconds`);
-        `kills`: segundos de tus bajas (`planning.kills`)."""
+        `kills`: segundos de tus bajas (`planning.kills`); `words`: (inicio, fin) de cada palabra
+        que dices, si se pasó la voz a texto (para no cortar frases)."""
         clips: List[Clip] = []
         dead = self._dead_time.seconds(signals)
+        fades = [e and not d for e, d in zip(self._dead_time.edge_seconds(signals), dead)]   # fundidos a negro
         fights = self._events.boss_fights(signals) if signals.boss_bar else []
         if ClipKind.BOSS.value in self._kinds:
             active = self._events.boss_active(signals)
@@ -69,6 +74,7 @@ class ClipPlanner:
                             context = scene_context(clip, found)
                             clip = self._dead_time.trim_edges(clip, dead)
                             clip = self._scenes.rate(clip, context, loudness_ranks, motion_ranks)
+                            clip = self._dead_time.trim_edges(clip, fades)   # el fundido, sin cambiar la nota
                             if clip.duration < self._d.cinematic_min_duration:
                                 continue  # tras quitar el fundido/menú del borde ya no compensa
                             if not any(clip.overlaps(other) for other in clips):
@@ -84,13 +90,17 @@ class ClipPlanner:
                 fired = [1.0 if v >= self._d.shot_second else 0.0 for v in signals.shots]
             # Peleas por el sonido (Witcher 1): con bajas anunciadas ya mandan las rachas.
             brawls = [] if fired else fighting_seconds(signals.sharp, playing_seconds(dead, signals.hud, self._d,
-                                                                                       signals.duration), self._d)
+                                                                                       signals.duration), self._d,
+                                                       signals.shots)
             best = self._action.best(signals.loudness_db, lit, self._s.action_clips, avoid, dead,
                                      signals.cuts, signals.voice_db, exclaimed,
                                      self._room(clips, exclaimed, kills), kills, fired, brawls)
             best = [avoid_cutting_speech(clip, signals.voice_db, self._s.speech_snap, signals.duration)
                     for clip in best]
-            clips += [self._dead_time.trim_edges(clip, dead) for clip in best]
+            best = [avoid_cutting_words(clip, words, self._s.speech_snap + WORD_EXTRA_SNAP, signals.duration)
+                    for clip in best]
+            trim = [d or (t < len(fades) and fades[t]) for t, d in enumerate(dead)]
+            clips += [self._dead_time.trim_edges(clip, trim) for clip in best]
         return self._selector.select(clips)
 
     def _room(self, clips: List[Clip], exclaimed: Sequence[bool], kills: Sequence[int] = ()) -> int:

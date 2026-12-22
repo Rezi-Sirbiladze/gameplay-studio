@@ -5,7 +5,7 @@ from pathlib import Path
 from shorts.analysis.audio import audio_roles
 from shorts.config import RenderSettings, ScoringSettings
 from shorts.planning import Clip, ClipKind
-from shorts.planning.action import ActionScorer, avoid_cutting_speech, reaction_seconds
+from shorts.planning.action import ActionScorer, avoid_cutting_speech, avoid_cutting_words, reaction_seconds
 from shorts.rendering.layouts import CenterCropLayout
 from shorts.rendering.renderer import ClipRenderer
 from shorts.rendering.encoders import build_encoder
@@ -70,6 +70,28 @@ class SpeechEdgesTest(unittest.TestCase):
     def test_without_voice_nothing_changes(self):
         clip = Clip(ClipKind.ACTION, 10, 20)
         self.assertEqual(avoid_cutting_speech(clip, [], 3, 40), clip)
+
+
+class AvoidCuttingWordsTest(unittest.TestCase):
+    """gta3 9 (22 dic): el Short de 4:02 acababa justo cuando empezaba «aguanto un cohetazo», y el de
+    1:13:44 empezaba a mitad de «…así que | se diferencie»."""
+
+    def test_the_end_waits_for_the_phrase_that_starts_at_the_cut(self):
+        words = [(269.0, 269.6), (272.0, 273.2), (273.2, 273.4), (273.4, 274.6), (275.7, 276.3)]
+        moved = avoid_cutting_words(Clip(ClipKind.ACTION, 242, 272), words, 5, 6000)
+        self.assertEqual((moved.start, moved.end), (242, 275))
+
+    def test_the_start_goes_back_to_the_pause_before_the_sentence(self):
+        words = [(4417.4, 4417.9), (4419.9, 4420.4), (4420.5, 4420.8), (4420.8, 4421.1), (4421.1, 4421.6),
+                 (4421.6, 4422.1), (4422.1, 4422.5), (4422.5, 4422.8), (4422.8, 4423.9), (4425.1, 4425.6)]
+        moved = avoid_cutting_words(Clip(ClipKind.ACTION, 4424, 4457), words, 5, 6000)
+        self.assertEqual(moved.start, 4419)
+
+    def test_no_pause_near_enough_or_no_words_leaves_it(self):
+        talking = [(t / 2, t / 2 + 0.5) for t in range(0, 200)]     # hablando sin parar
+        clip = Clip(ClipKind.ACTION, 30, 60)
+        self.assertEqual(avoid_cutting_words(clip, talking, 5, 100), clip)
+        self.assertEqual(avoid_cutting_words(clip, [], 5, 100), clip)
 
 
 class SubtitlesTest(unittest.TestCase):

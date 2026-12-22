@@ -621,6 +621,50 @@ def with_outro(pieces: List[MontagePiece], outro: List[MontagePiece]) -> List[Mo
     return [p for p in kept if p.end - p.start >= 3] + outro
 
 
+WORD_REACH = 2          # s que se puede mover un borde para no partir una palabra
+WORD_PIECE_MIN = 2      # un trozo no se queda más corto que esto al moverlo
+
+
+def snap_to_words(pieces: Sequence[MontagePiece], words: Sequence[Tuple[float, float]], total: int,
+                  blocked: Sequence[Range] = ()) -> List[MontagePiece]:
+    """Bordes del resumen fuera de las palabras que dices (vídeo comentado): un trozo no empieza
+    ni acaba a media palabra. Cada borde que cae dentro de una se mueve al hueco entre palabras
+    más cercano, hasta `WORD_REACH` s, antes hacia fuera (no se pierde nada del trozo); nunca
+    encima de otro trozo, de un menú o pantalla muerta (`blocked`) ni fuera del vídeo. Si no hay
+    hueco tan cerca, se queda. (gta3 9, 22 dic: 27 de 96 bordes partían una palabra.)"""
+    if not words:
+        return list(pieces)
+    result = list(pieces)
+    for i, piece in enumerate(result):
+        near = [(a, b) for a, b in words if b > piece.start - WORD_REACH and a < piece.end + WORD_REACH]
+        inside = lambda t: any(a < t < b for a, b in near)
+        others = [(p.start, p.end) for j, p in enumerate(result) if j != i]
+
+        def allowed(start: int, end: int) -> bool:
+            span = (start, end)
+            return (0 <= start and end <= total and end - start >= WORD_PIECE_MIN
+                    and not any(_overlap(span, other) for other in others)
+                    and not any(_overlap(span, b) and not _overlap((piece.start, piece.end), b) for b in blocked))
+
+        start, end = piece.start, piece.end
+        if inside(start):
+            start = next((t for t in _nearest(start, -1) if not inside(t) and allowed(t, end)), start)
+        if inside(end):
+            end = next((t for t in _nearest(end, +1) if not inside(t) and allowed(start, t)), end)
+        if (start, end) != (piece.start, piece.end):
+            result[i] = replace(piece, start=start, end=end)
+    return result
+
+
+def _nearest(edge: int, outward: int) -> List[int]:
+    """Segundos a probar para mover un borde: de más cerca a más lejos, primero hacia fuera."""
+    return [edge + sign * step for step in range(1, WORD_REACH + 1) for sign in (outward, -outward)]
+
+
+def _overlap(a: Range, b: Range) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
 def _plain(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in text if c.isalnum() or c == " ").strip()

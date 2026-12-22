@@ -246,7 +246,10 @@ class YouTubeApi(VideoUploader):
     def _wait(self, failures: int, exc: Exception) -> int:
         failures += 1
         if failures > MAX_RETRIES:
-            raise PublishError(f"YouTube no responde tras {MAX_RETRIES} intentos ({exc}).") from exc
+            # Minutos sin respuesta (red caída): los siguientes vídeos fallarían igual tras otros
+            # tantos minutos cada uno. Se para; «Subir todo» sigue luego desde lo que falte.
+            raise PublishStopped(f"YouTube no responde tras {MAX_RETRIES} intentos ({exc}). "
+                                 "Mira la conexión a internet.") from exc
         self._sleep(min(60.0, 2 ** (failures - 1)) + random.random())
         return failures
 

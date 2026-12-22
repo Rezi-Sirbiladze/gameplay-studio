@@ -38,6 +38,17 @@ class DayLoadsTest(unittest.TestCase):
         self.assertEqual(day_loads(1, 3), [1])
         self.assertEqual(day_loads(0, 3), [])
         self.assertEqual(day_loads(5, 1), [1] * 5)
+        self.assertEqual(day_loads(8, 6), [8])
+        self.assertEqual(day_loads(8, 6, most=7), [4, 4])     # 8 a las 20:00 cada 3 h: el 1.º, el día antes
+
+    def test_six_a_day_never_spill_into_the_day_before(self):
+        from datetime import date
+        from shorts_app.domain.publishing import Schedule, short_slots
+        first = date(2026, 12, 23)
+        for count in range(1, 20):
+            slots = short_slots(first, count, Schedule(per_day=6))
+            self.assertTrue(all(s.date() >= first for s in slots), count)
+            self.assertEqual(len(set(slots)), count)
 
     def test_per_day_is_clamped(self):
         self.assertEqual(clamp_per_day(0), 1)

@@ -14,6 +14,7 @@ from .analysis import VideoAnalyzer, VideoSignals, kill_reader
 from .analysis.kill_reader import KillReader
 from .cache import AnalysisCache
 from .config import Settings
+from .disk_space import space_problem
 from .ffmpeg import FFmpeg
 from .housekeeping import remove_stale_analysis_dirs, remove_stale_partials
 from .planning import Clip, ClipKind, ClipPlanner
@@ -23,7 +24,7 @@ from .planning.kills import Kill
 from .rendering import ClipRenderer, layout_for
 from .report import ClipRecord, CsvReport
 from .sources import clip_name
-from .speech import Word, clip_subtitles, exclamation_seconds, load_words, save_words, transcript_path
+from .speech import Word, clip_subtitles, exclamation_seconds, save_words, stored_words, transcript_path
 from .speech import transcriber
 
 Logger = Callable[[str], None]
@@ -43,18 +44,23 @@ class ShortsPipeline:
         self._log_lock = threading.Lock()
         self._words: List[Word] = []
         self._audio_track = 0
+        self.failed: List[Path] = []      # vídeos que dieron error en el último `run`
 
     def run(self, videos: List[Path]) -> List[ClipRecord]:
         self._ffmpeg.ensure_available()
         self._clean_leftovers()
         records: List[ClipRecord] = []
+        self.failed = []
         for number, video in enumerate(videos, start=1):
             self._log(f"\n[{number}/{len(videos)}] {video.name}")
             try:
                 records.extend(self._process(video))
             except Exception as exc:  # un vídeo roto no debe parar la carpeta entera
                 self._log(f"  ERROR: {exc}")
-        CsvReport(self._settings.output_dir / "informe_shorts.csv").write(records)
+                self.failed.append(video)
+        report = self._settings.output_dir / "informe_shorts.csv"
+        if records or not self.failed or not report.exists():   # si todo falló, el informe de antes se queda
+            CsvReport(report).write(records)
         return records
 
     def _clean_leftovers(self) -> None:
@@ -73,7 +79,9 @@ class ShortsPipeline:
                                         s.exclamation_max_words, s.exclamation_pause)
         if any(exclaimed):
             self._log(f"  Tus exclamaciones: {sum(exclaimed)} («{'», «'.join(s.reaction_words[:3])}»…).")
-        clips = sorted(self._planner.plan(signals, exclaimed, [k.second for k in self._kills_for(video, signals)]), key=lambda c: c.start)
+        kills = [k.second for k in self._kills_for(video, signals)]
+        clips = sorted(self._planner.plan(signals, exclaimed, kills, [(w.start, w.end) for w in words]),
+                       key=lambda c: c.start)
         self._words = words if self._settings.speech.subtitles else []
         if not clips:
             self._log("  No se encontró nada que recortar.")
@@ -93,6 +101,9 @@ class ShortsPipeline:
                 self._log_clip(clip, output)
             done = [True] * len(jobs)
         else:
+            problem = space_problem(self._settings.output_dir, sum(clip.duration for clip in clips))
+            if problem:
+                raise RuntimeError(problem)
             self._log(f"  Codificador: {self._renderer.encoder.name}")
             workers = max(1, min(self._settings.render.workers, len(jobs)))
             # Los más largos primero: así al final no queda uno largo solo mientras los demás
@@ -150,13 +161,13 @@ class ShortsPipeline:
             return []
         found = kill_reader.saved_kills(output, video)
         if found is None:
-            if not kill_reader.available():
+            if not kill_reader.available() or not kill_reader.has_gunfire(signals.shots, self._settings.kills):
                 return []
             self._log("  Buscando tus bajas en pantalla...")
             started = time.monotonic()
             playing = playing_seconds(DeadTime(d).seconds(signals), signals.hud, d, signals.duration)
-            found = KillReader(self._ffmpeg, self._settings.kills, log=self._log).read(video, playing,
-                                                                                    signals.loudness_db, signals.hud)
+            reader = KillReader(self._ffmpeg, self._settings.kills, log=self._log)
+            found = reader.read(video, playing, signals.loudness_db, signals.hud, signals.shots)
             self._log(f"  Tus bajas: {len(found)} en {_hms(int(time.monotonic() - started))}.")
             try:
                 kill_reader.save_kills(output, video, found)
@@ -182,10 +193,10 @@ class ShortsPipeline:
         meta = {"video": video.name, "size": stat.st_size, "track": signals.voice_track,
                 "model": speech.model, "language": speech.language}
         path = transcript_path(self._settings.output_dir, video)
-        words = load_words(path, meta)
-        if words:
-            self._log(f"  Tu voz: usando la transcripción guardada ({len(words)} palabras).")
-            return words
+        saved = stored_words(path, meta)
+        if saved is not None:       # también vacía: no dijiste nada y no hay que repetirlo
+            self._log(f"  Tu voz: usando la transcripción guardada ({len(saved)} palabras).")
+            return saved
         if not transcriber.available():
             self._log("  Tu voz: falta faster-whisper (py -m pip install -r requirements-app.txt).")
             return []

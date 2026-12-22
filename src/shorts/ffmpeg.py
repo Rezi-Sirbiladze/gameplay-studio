@@ -21,6 +21,19 @@ class FFmpegError(RuntimeError):
     """Error al ejecutar ffmpeg o ffprobe."""
 
 
+ERROR_LINES = 8          # del final de lo que dice ffmpeg: ahí está el porqué
+ERROR_CHARS = 1500
+
+
+def failure_message(cmd: Sequence[str], stderr: str) -> str:
+    """El porqué de un ffmpeg fallido, corto: sale en el registro de la app y en sus avisos.
+    Antes llevaba el comando entero y todo stderr (cientos de líneas por un clip)."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    tail = "\n".join(lines[-ERROR_LINES:])[-ERROR_CHARS:]
+    program = Path(cmd[0]).stem if cmd else "ffmpeg"
+    return f"{program} falló" + (f":\n{tail}" if tail else " sin decir por qué")
+
+
 class FFmpeg:
     def __init__(self, ffmpeg_bin: str = "ffmpeg", ffprobe_bin: str = "ffprobe") -> None:
         self.ffmpeg_bin = ffmpeg_bin
@@ -176,7 +189,7 @@ class FFmpeg:
         result = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW,
                                 encoding="utf-8", errors="replace", cwd=cwd)
         if result.returncode != 0:
-            raise FFmpegError(f"Comando fallido: {' '.join(cmd)}\n{result.stderr.strip()}")
+            raise FFmpegError(failure_message(cmd, result.stderr))
         return result
 
 

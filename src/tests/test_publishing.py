@@ -364,6 +364,27 @@ class UploaderTest(_TempDir):
         self.assertEqual((code, uploader.uploaded), (1, []))
         self.assertIn("sin el vídeo completo no se suben sus Shorts", log)
 
+    def test_a_missing_file_is_an_error_and_a_missing_long_stops_its_shorts(self):
+        self.items[1].file.unlink()
+        uploader = _FakeUploader()
+        code, log = self._run(uploader)
+        self.assertEqual(code, 1)
+        self.assertEqual([i.file.name for i in uploader.uploaded], ["largo.mkv", "s2.mp4"])
+        self.assertIn("no existe", log)
+        self.long.unlink()
+        self.registry = JsonUploadRegistry(self.dir / "otro.json")
+        uploader = _FakeUploader()
+        code, log = self._run(uploader)
+        self.assertEqual((code, uploader.uploaded), (1, []))
+        self.assertIn("sin el vídeo completo no se suben sus Shorts", log)
+
+    def test_uploaded_but_not_recorded_stops_so_nothing_goes_up_twice(self):
+        uploader = _FakeUploader()
+        with mock.patch.object(self.registry, "record", side_effect=OSError("disco lleno")):
+            code, log = self._run(uploader)
+        self.assertEqual((code, len(uploader.uploaded)), (1, 1))
+        self.assertIn("no se pudo apuntar en el registro (disco lleno)", log)
+
     def test_short_without_long_link_loses_the_line(self):
         items = self.items[1:]                      # el vídeo completo no está en el plan
         uploader = _FakeUploader()
@@ -454,6 +475,14 @@ class YouTubeApiHelpersTest(unittest.TestCase):
         client, request = self._client_with(self._http_error(403, "quotaExceeded"))
         with self.assertRaises(PublishStopped):
             client._call(request)
+
+    def test_network_down_for_minutes_stops_instead_of_trying_every_video(self):
+        import httplib2
+        client, request = self._client_with(*[httplib2.ServerNotFoundError("sin DNS")] * (self.api.MAX_RETRIES + 1))
+        with self.assertRaises(PublishStopped) as caught:
+            client._call(request)
+        self.assertIn("conexión", str(caught.exception))
+        self.assertEqual(request.calls, self.api.MAX_RETRIES + 1)
 
     def test_scheduled_from_api_item(self):
         item = {"status": {"privacyStatus": "private", "publishAt": "2026-12-21T19:00:00Z"},
@@ -766,6 +795,21 @@ class PublishPresenterTest(unittest.TestCase):
         self.presenter.on_disconnect()
         self.assertEqual(self.view.account[0], AccountState.DISCONNECTED)
         self.assertFalse(self.view.can_upload[0])
+
+
+class TitleFitTest(unittest.TestCase):
+    def test_the_same_speaker_twice_is_numbered_and_long_titles_fit(self):
+        from shorts_app.domain.publishing import TITLE_MAX, fit_title, montage_title
+        shorts = [ShortCandidate(Path(f"d{i}.mp4"), "dialogo", i * 100, i * 100 + 30) for i in range(2)]
+        titles = propose_short_titles("NTE #1", shorts, [], {"d0.mp4": ["Mint"], "d1.mp4": ["Mint"]})
+        self.assertEqual(titles, {"d0.mp4": "Mint (1) · NTE #1", "d1.mp4": "Mint (2) · NTE #1"})
+        series = "Un episodio con un nombre larguísimo que no acaba nunca · Neverness To Everness #12"
+        title = fit_title("Jinete sin Cabeza", series)
+        self.assertLessEqual(len(title), TITLE_MAX)
+        self.assertTrue(title.startswith("Jinete sin Cabeza · Un episodio"))
+        self.assertTrue(title.endswith("… #12"))
+        self.assertEqual(fit_title("Mint", "NTE #1"), "Mint · NTE #1")
+        self.assertLessEqual(len(montage_title(series + " y más", "resumen")), TITLE_MAX)
 
 
 if __name__ == "__main__":

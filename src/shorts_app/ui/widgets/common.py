@@ -1,10 +1,10 @@
 """Piezas pequeñas de UI que comparten varios widgets."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QPushButton, QTableWidget, QWidget
 
 from ..theme import Palette, icon, icon_pixmap
 
@@ -158,3 +158,14 @@ class StatusLine(QWidget):
         self._text.setText(text)
         self._text.setObjectName(style)
         self._text.style().polish(self._text)
+
+
+def editable_table(headers: Sequence[str]) -> QTableWidget:
+    """Tabla de filas que se eligen de una en una y se editan con doble clic o F2 (Capítulos y Publicar)."""
+    table = QTableWidget(0, len(headers))
+    table.setHorizontalHeaderLabels(list(headers))
+    table.verticalHeader().setVisible(False)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
+    return table

@@ -143,9 +143,9 @@ class BossNameReader(ABC):
         """`force`: leer otra vez aunque ya se intentara (lo pide el usuario con el botón)."""
 
 
-class SpeakerReader(ABC):
-    """Quién habla en un trozo del vídeo (nombres leídos de la pantalla), del que más sale al
-    que menos. Lista vacía = no se encontró. Es lento: se llama en segundo plano."""
+class NameReader(ABC):
+    """Nombres leídos de la pantalla en un trozo del vídeo, del que más sale al que menos.
+    Lista vacía = no se encontró. Es lento: se llama en segundo plano."""
 
     @property
     @abstractmethod
@@ -153,6 +153,14 @@ class SpeakerReader(ABC):
 
     @abstractmethod
     def read(self, video: Path, start: float, end: float) -> List[str]: ...
+
+
+class SpeakerReader(NameReader):
+    """Quién habla en una conversación o cinemática."""
+
+
+class EnemyReader(NameReader):
+    """Contra quién se lucha en un Short de acción."""
 
 
 class ZoneNameReader(ABC):

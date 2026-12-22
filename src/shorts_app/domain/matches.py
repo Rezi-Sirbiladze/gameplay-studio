@@ -120,6 +120,11 @@ def find_matches(menus: Sequence[Range], readings: Sequence[Reading]) -> List[Ma
             for (start, name), end in zip(starts, ends)]
 
 
+def is_match_video(chapters: Sequence[Chapter]) -> bool:
+    """¿Los capítulos son partidas? Entonces los nombres que flotan son de otros jugadores."""
+    return sum(chapter.icon == MATCH_ICON for chapter in chapters) >= MIN_MATCHES
+
+
 def match_chapters(matches: Sequence[Match]) -> List[Chapter]:
     """«Partida 3 · Trios · Storm Point · puesto 6». Lo de antes de la primera, si dura, aparte."""
     if not matches:

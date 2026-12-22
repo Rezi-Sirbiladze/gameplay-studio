@@ -6,7 +6,7 @@ Lógica pura: qué momento del vídeo se usa y qué texto lleva. La imagen la ha
 - **Momento:** el combate de jefe es lo más llamativo de una sesión, y el último jefe del vídeo
   suele ser el más grande: se usa un fotograma de su Short poco antes del golpe de gracia (el
   Short acaba justo ahí). Sin jefes: un pin (lo marcó Rezi), el Short de acción que más
-  destaca, una cinemática o cualquier Short. Sin jefe se busca el fotograma más nítido cerca
+  destaca, el de bajas, una cinemática o cualquier Short. Sin jefe se busca el fotograma más nítido cerca
   (GTA 3, 19 dic: el de la cinemática salía movido y con subtítulos del juego).
 - **Texto:** el nombre del jefe, si ya lo tiene (no «Jefe 3»), en mayúsculas y en una o dos
   líneas. Sin nombre no se pone texto: un rótulo genérico queda peor que la imagen sola.
@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
 from .chapters import Chapter
-from .publishing import ShortCandidate, is_unnamed_boss, short_boss, short_moment
+from .publishing import ShortCandidate, is_unnamed_boss, short_boss, short_moment, short_parts
 
 BEFORE_FINAL_BLOW = 3          # s antes del final del Short de jefe (el golpe de gracia)
 MAX_LINE_CHARS = 14            # más largo se parte en dos líneas
-_PREFERENCE = ("jefe", "pin", "accion", "cine", "dialogo")
+_PREFERENCE = ("jefe", "pin", "accion", "bajas", "cine", "dialogo")
 SHARPEST_AROUND = 4            # s a cada lado donde se busca el fotograma más nítido (sin jefe)
 
 
@@ -51,8 +51,8 @@ def plan_thumbnail(shorts: Sequence[ShortCandidate], chapters: Sequence[Chapter]
         found = [s for s in shorts if s.kind == kind]
         if found:
             best = max(found, key=lambda s: s.score)     # el primero si no hay puntuaciones
-            return ThumbnailPlan(short_moment(best), around=0 if kind == "pin" else _room(best))
-    return ThumbnailPlan(short_moment(shorts[0]), around=_room(shorts[0]))
+            return ThumbnailPlan(_moment(best), around=0 if kind == "pin" else _room(best))
+    return ThumbnailPlan(_moment(shorts[0]), around=_room(shorts[0]))
 
 
 def caption_lines(caption: str) -> List[str]:
@@ -76,8 +76,19 @@ def _boss_name(chapters: Sequence[Chapter], short: ShortCandidate) -> str:
     return "" if not title or is_unnamed_boss(title) else title
 
 
+def _moment(short: ShortCandidate) -> int:
+    """La mitad del Short o, si junta trozos (bajas, fails), la mitad de su trozo del medio: la
+    mitad de 3:00-78:00 caía entre partidas (Apex 75, 22 dic: la miniatura era el menú del lobby)."""
+    parts = short_parts(short)
+    if len(parts) == 1:
+        return short_moment(short)
+    start, end = parts[len(parts) // 2]
+    return (start + end) // 2
+
+
 def _room(short: ShortCandidate) -> int:
-    return max(0, min(SHARPEST_AROUND, (short.end - short.start) // 2 - 1))
+    start, end = short_parts(short)[len(short_parts(short)) // 2]
+    return max(0, min(SHARPEST_AROUND, (end - start) // 2 - 1))
 
 
 def _before_blow(short: ShortCandidate) -> int:

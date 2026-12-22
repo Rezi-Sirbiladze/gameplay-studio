@@ -8,11 +8,14 @@ la app lo sube todo a tu canal y lo deja programado**.
 - Calendario: **«Shorts al día»** (Calendario, 3 por defecto; Rezi, 17 dic 2026: uno al día
   eran 40 días para 4 capítulos). El último del día sale a las 20:00 (hora de Madrid) y los
   demás cada 3 h antes (3 al día: 14:00, 17:00 y 20:00). Lo que no llena un día se reparte:
-  10 Shorts a 3 al día = 4 + 3 + 3 (el día de más, al principio); 11 = 3 + 3 + 3 + 2. Se empieza
+  10 Shorts a 3 al día = 4 + 3 + 3 (el día de más, al principio); 11 = 3 + 3 + 3 + 2; nunca
+  más de los que caben desde las 00:00 (con 6 al día, 8 Shorts = 4 + 4). Se empieza
   el día siguiente al último Short que ya tienes programado en el canal (lo mira la app). El
   vídeo completo sale **a la vez que su primer Short** (decisión de Rezi, 12 dic 2026); se
   puede cambiar a «un día antes» (a las 20:00) o «en cuanto se suba». Si el vídeo completo ya
   está en YouTube con fecha, ese día solo se usan las horas de después de su estreno.
+- Resumen y montajes: repartidos entre los días de los Shorts, nunca el mismo día que el capítulo
+  (tampoco cuando no se sube ningún Short, como en Apex).
 - ¿Subes tú el vídeo completo desde YouTube Studio (suele ir más rápido)? En «Vídeo completo»
   elige **«Ya está en YouTube (lo subí yo)»** y pega su enlace. La app lee su título y fecha,
   no lo vuelve a subir, pone ese enlace en los Shorts y no programa ningún Short antes de que
@@ -21,7 +24,7 @@ la app lo sube todo a tu canal y lo deja programado**.
 - **Lista y etiquetas de cada juego**: sube tú el **primer capítulo** («NTE #1») con sus
   etiquetas y en la lista del juego. En los siguientes («NTE #2»…), la app busca en el canal el
   capítulo anterior y usa su lista y sus etiquetas para el capítulo, el resumen y los Shorts
-  (en cada Short, además, el jefe o quién habla). En Configuración › Publicar › «En YouTube»
+  (en cada Short, además, el jefe, el enemigo o quién habla). En Configuración › Publicar › «En YouTube»
   puedes escribir otra lista o más etiquetas.
 - **Miniatura del resumen**: la misma de la serie (la del vídeo completo si ya está en YouTube;
   si no, la del capítulo anterior) con «RESUMEN #N» grande. La hace y la pone la app sola.
@@ -34,7 +37,8 @@ la app lo sube todo a tu canal y lo deja programado**.
 - Títulos propuestos: el vídeo completo con el título que escribas («LOTF #13»); los Shorts
   numerados («LOTF #13 1», «LOTF #13 2»…) y los de jefes con nombre en los capítulos, con el
   nombre del jefe («Congregador de Carroña | LOTF #13»); si aún no tiene nombre sale «Jefe 2 |
-  LOTF #13» y un aviso. Cada fila lleva una miniatura y el momento del vídeo («40:17»): doble
+  LOTF #13» y un aviso. Los de acción, con el enemigo si el juego escribe su nombre sobre él
+  («Ghoul · The Witcher #11»); en juegos por partidas no, serían otros jugadores. Cada fila lleva una miniatura y el momento del vídeo («40:17»): doble
   clic en ellos para ver el Short. Doble clic en el título para cambiarlo.
 - Cada Short lleva en la descripción «Vídeo completo: https://youtu.be/…» (se puede quitar).
 - **Nunca sube dos veces lo mismo:** cada vídeo subido se apunta al terminar. Si cancelas o

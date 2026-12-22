@@ -28,14 +28,17 @@ gameplay-studio/
 | [CLAUDE.md](CLAUDE.md) | Reglas para cualquier sesión de Claude que trabaje en esta carpeta |
 | [README.md](README.md) | Instalación y uso |
 
-## Estado actual (18 dic 2026)
+## Estado actual (22 dic 2026)
 
-- 628 tests (motor 3.23.0 + app 0.48.0: tus exclamaciones suman y dan Shorts extra; vídeos comentados (pistas juego/voz, reacciones, subtítulos con Whisper); GTA 3 probado, cinemáticas «el HUD desaparece», opción «Escenas» con fondo desenfocado, títulos de misión entre comillas; títulos de misión al empezar cinemáticas; nombre de la zona en los capítulos «Explorando»; resumen 195 → 132 s con los negros del análisis y transiciones en segundo plano; análisis, Shorts y resumen más rápidos; menos cuota de YouTube y montajes viejos que no se suben; repaso del flujo de inicio; inicio enseña lo que hará «Subir todo»; miniatura del resumen «RESUMEN #N»; Shorts «NTE #1 2»; lista y etiquetas del capítulo anterior; estrenos, miniaturas de Shorts, listas, etiquetas y «sin IA / sin promoción» al subir; inicio con dos botones, Crear todo y Subir todo; el resumen automático rehace uno viejo; montajes sin cámara lenta ni pantallazos negros; efectos del montaje más rápidos; montaje «Resumen» del vídeo entero; montaje de peleas con jugadas enteras, intro de cine y color frío con brillo; historia en cortes de 2-3 s, montajes programados, miniatura automática, Montajes automáticos con nombres, editor de Shorts, Publicar, nombres por OCR), todos en verde (desde `src`: `py -m unittest discover -s tests -t .`).
+- 775 tests (motor 3.33.0 + app 0.77.1), todos en verde (desde `src`:
+  `py -m unittest discover -s tests -t .`). Qué trae cada versión: [CHANGELOG.md](CHANGELOG.md).
+- Probado con NTE 1, GTA III 9 (comentado), The Witcher 11 y Apex Legends 75 (por partidas).
 - Vídeo de referencia: `nte 1.mkv` (2 h 26 min, 1440p60, 65 GB, 3 pistas de audio).
-- Tipos de clip: `jefe`, `cine`, `dialogo` (conversación in-engine, v17) y `accion`.
-- Última salida: `shorts_salida_v20` (= v18, diálogos separados de las cinemáticas, pero
-  renderizada con la GPU). Pendiente de la revisión de Rezi.
-- Tiempo: render ~6,5 min con NVENC (46 clips); análisis completo ~16-25 min más.
+- Tipos de clip: `jefe`, `cine`, `dialogo` (conversación in-engine), `accion` (solo con pelea de
+  verdad) y, aparte, los Shorts de fails y de bajas.
+- Uso normal: la app, «Crear todo» (Shorts + resumen) y «Subir todo». Cada vídeo va en su
+  carpeta dentro de la salida elegida.
+- Tiempo: análisis de un vídeo nuevo ~11-14 min; con él hecho, Shorts ~1 min y resumen 2,5-4 min.
 
 ## Dónde vive
 

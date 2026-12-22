@@ -198,6 +198,7 @@ shorts_app/
 │   ├── boss_names.py    nombres de jefe por OCR: qué fotogramas y franja leer, limpiar, votar, aplicar
 │   ├── zone_names.py    nombres de zona por OCR: qué es un cartel, HUD fijo (BoxMemory), juntar, poner en capítulos
 │   ├── speakers.py      quién habla: patrón nombre + frase en cualquier sitio, votación, título/descripción
+│   ├── enemies.py       enemigo de un Short de acción: texto corto que se mueve con él, sin HUD ni carteles
 │   ├── montage.py       montajes: opciones, trozo, índice, capítulos, nombre del archivo
 │   ├── short_edit.py    editar un Short: tramos nuevos (conserva los saltos), límites, avisos
 │   ├── pin_planning.py  pines → tramos (buscar el momento, reacción, cortes, unir). Lógica pura
@@ -263,6 +264,9 @@ Reglas:
 - Notas por pin (para el título del Short).
 
 ## Versiones de la app
+
+Hasta la 0.66 (20 dic 2026). Lo de después (Witcher, Apex, bajas, enemigo en el título, repasos), en
+[CHANGELOG.md](CHANGELOG.md), que es la lista completa y al día.
 
 | Versión | Cambios |
 |---|---|

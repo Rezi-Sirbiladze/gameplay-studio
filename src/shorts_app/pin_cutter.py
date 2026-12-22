@@ -18,9 +18,11 @@ from typing import List, Optional, Tuple
 
 from shorts.analysis import VideoSignals
 from shorts.config import DetectionSettings, RenderSettings
+from shorts.disk_space import space_problem
 from shorts.housekeeping import remove_stale_partials
 from shorts.ffmpeg import FFmpeg, FFmpegError
 from shorts.planning import Clip, ClipKind
+from shorts.planning.action import avoid_cutting_words
 from shorts.planning.dead_time import DeadTime
 from shorts.speech import clip_subtitles, saved_words
 from shorts.rendering import ENCODER_CHOICES, ClipRenderer, layout_for
@@ -28,11 +30,14 @@ from shorts.report import CsvReport
 from shorts.sources import clip_name
 
 from .domain import SEARCH_SECONDS, PinOptions, PinSignals, PlannedPin, format_hms, merge_segments, pins_outside, plan_pins
+from .services.atomic_file import replace_file
 from .services.cut_registry import CutRegistry, clip_signature
 from .services.report_reader import PINS_REPORT_NAME
 from .services.signals_lookup import audio_track_for, find_signals
 
 PIN_KIND = "pin"
+
+PHRASE_SNAP = 5      # s que se puede alargar un pin para no cortar una frase (como los Shorts)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,11 +81,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         duration = int(ffmpeg.probe_duration(args.video))
         segments = _plan(args, duration)
         print(f"  Clips: {len(segments)} {PIN_KIND}")
+        problem = space_problem(args.salida, sum(end - start for start, end in segments))
+        if problem:
+            print(f"\nERROR: {problem}", file=sys.stderr)
+            return 1
         render = RenderSettings(mode=args.modo, zoom=args.zoom, encoder=args.codificador)
         renderer = ClipRenderer(ffmpeg, layout_for(render), render)
         rows = _render_all(renderer, args, segments, render.workers) if segments else []
     except FFmpegError as exc:
         print(f"\n{exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:        # disco lleno, sin permiso en la carpeta…: un aviso, no un traceback
+        print(f"\nERROR: {exc}", file=sys.stderr)
         return 1
 
     try:
@@ -88,6 +100,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     except OSError as exc:   # p. ej. el CSV abierto en Excel: los clips sí están hechos
         print(f"\nERROR: no se pudo escribir el informe {PINS_REPORT_NAME} ({exc}). "
               "Ciérralo si está abierto y vuelve a recortar (lo hecho no se repite).", file=sys.stderr)
+        return 1
+    if segments and not rows:      # como el motor: si no sale ninguno, que la app lo diga
+        print("\nERROR: no se pudo recortar ningún pin (mira los «ERROR en …» de arriba).", file=sys.stderr)
         return 1
     print(f"\nTerminado: {len(rows)} Shorts. Informe: {args.salida / PINS_REPORT_NAME}")
     return 0
@@ -174,7 +189,26 @@ def _plan(args: argparse.Namespace, duration: int) -> List[Tuple[int, int]]:
     segments = merge_segments(planned)
     if raw is not None:
         segments = _trim_dead_edges(segments, planned, raw)
-    return segments
+    return _keep_phrases(segments, args, duration)
+
+
+def _keep_phrases(segments: List[Tuple[int, int]], args: argparse.Namespace, duration: int) -> List[Tuple[int, int]]:
+    """Con tu voz pasada a texto (vídeo comentado), sin empezar ni acabar a media frase: como los
+    Shorts del motor (`avoid_cutting_words`). Sin solaparse con el clip de al lado."""
+    words = [(w.start, w.end) for w in saved_words(args.salida, args.video)]
+    if not words:
+        return segments
+    result: List[Tuple[int, int]] = []
+    for index, (start, end) in enumerate(segments):
+        clip = avoid_cutting_words(Clip(ClipKind.ACTION, start, end), words, PHRASE_SNAP, duration)
+        low = result[-1][1] if result else 0
+        high = segments[index + 1][0] if index + 1 < len(segments) else duration
+        moved = (max(clip.start, low), min(clip.end, high))
+        if moved != (start, end):
+            print(f"  Sin cortar frases: {format_hms(start)}-{format_hms(end)} -> "
+                  f"{format_hms(moved[0])}-{format_hms(moved[1])}")
+        result.append(moved)
+    return result
 
 
 def _trim_dead_edges(segments: List[Tuple[int, int]], planned: List[PlannedPin],
@@ -199,11 +233,13 @@ def _trim_dead_edges(segments: List[Tuple[int, int]], planned: List[PlannedPin],
 def _write_report(path: Path, rows: List[tuple]) -> None:
     """Mismas columnas que el informe del motor, para leerlo con el mismo lector."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8-sig") as fh:
+    temporary = path.with_name(path.name + ".tmp")      # la app lo lee: nunca a medio escribir
+    with temporary.open("w", newline="", encoding="utf-8-sig") as fh:
         writer = csv.writer(fh, delimiter=";")
         writer.writerow(CsvReport.HEADERS)
         for video, name, kind, start, end, length in rows:
             writer.writerow([video, name, kind, start, end, length, "", ""])
+    replace_file(temporary, path)
 
 
 if __name__ == "__main__":

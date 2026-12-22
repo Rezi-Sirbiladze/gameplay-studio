@@ -5,7 +5,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 
 @dataclass(frozen=True)
@@ -36,10 +36,19 @@ def saved_words(output_dir: Path, video: Path) -> List[Word]:
 
 def load_words(path: Path, meta: dict) -> List[Word]:
     """Las palabras guardadas, o [] si no hay o se hicieron con otros ajustes (`meta`)."""
+    return stored_words(path, meta) or []
+
+
+def stored_words(path: Path, meta: dict) -> Optional[List[Word]]:
+    """Como `load_words`, pero None si aún no se ha pasado a texto: una pista de voz en la que no
+    se dice nada da [] y no hay que volver a pasarla (Whisper tarda minutos) cada vez."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
-    if any(data.get(k) != v for k, v in meta.items()):
-        return []
-    return [Word(float(s), float(e), str(t)) for s, e, t in data.get("words", [])]
+        return None
+    if not isinstance(data, dict) or any(data.get(k) != v for k, v in meta.items()):
+        return None
+    try:
+        return [Word(float(s), float(e), str(t)) for s, e, t in data.get("words", [])]
+    except (TypeError, ValueError):
+        return None

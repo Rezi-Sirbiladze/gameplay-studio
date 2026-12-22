@@ -195,7 +195,7 @@ class PresenterExtrasTest(unittest.TestCase):
 
     def test_upload_all_never_starts_while_something_is_being_prepared(self):
         self.presenter.on_context_changed(Path("nte 2.mkv"), Path("salida"))
-        self.presenter._reading_speakers = True              # releer la salida lanzó el OCR de un Short nuevo
+        self.presenter._reading_names = True              # releer la salida lanzó el OCR de un Short nuevo
         self.assertIn("Un momento", self.presenter.upload_without_asking())
         self.assertEqual(self.jobs.plans, [])
 

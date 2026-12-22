@@ -460,4 +460,10 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   en la línea «Audio»): **probar con otro juego tras cada ronda** encuentra lo que GTA no.
   El mismo vídeo dio «voz» en un análisis y «juego» en otro: pistas que faltan en un trozo
   ahora se rellenan con silencio (`merge_tracks`). Si vuelve a pasar, mirar el aviso del registro.
-
+- Motor 3.30.2 (22 dic): una regla probada en un solo juego (Witcher: acción solo en peleas por lo
+  agudo) cambió los 7 Shorts de acción de GTA 3 a peor (motor de avioneta, lluvia). Se arregla con
+  otra señal que ya existía (golpes secos). Lección: **comparar con y sin la regla sobre las cachés
+  de varios juegos** (`tools/comparar_juegos.py`, con `--sin-peleas` para apagar la regla) antes de darla por buena.
+- Motor 3.31 (22 dic): leer bajas con la GPU (`h264_cuvid`) es PEOR que con la CPU: 5 trozos de
+  60 s a la vez, 54 s frente a 22 s (Apex 75) y 45 s frente a 16 s (NTE 1); `-resize` no cambia
+  nada. Lo caro de buscar bajas es el OCR (unas 240 imágenes en la prueba), no decodificar.

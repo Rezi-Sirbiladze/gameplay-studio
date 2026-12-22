@@ -10,6 +10,7 @@ Títulos propuestos (se pueden cambiar a mano):
     vídeo largo      «LOTF #13»                (lo escribe el usuario)
     Shorts           «LOTF #13 1», «LOTF #13 2»…   (espacio y número: Rezi, 16 dic)
     Short de jefe    «Congregador de Carroña | LOTF #13»   (si el capítulo del jefe tiene nombre)
+    Short de acción  «Fleder | The Witcher #11»            (si el juego escribe el nombre del enemigo)
 """
 from __future__ import annotations
 
@@ -83,6 +84,11 @@ class Schedule:
         """Las horas de `count` Shorts en `day`: 3 → 14:00, 17:00 y 20:00."""
         last = self.at(day)
         return [last - self.gap * (count - 1 - i) for i in range(count)]
+
+    def most_in_a_day(self) -> int:
+        """Cuántos Shorts caben en un día sin que el primero caiga en el día anterior."""
+        since_midnight = timedelta(hours=self.hour.hour, minutes=self.hour.minute)
+        return max(1, since_midnight // self.gap + 1) if self.gap > timedelta(0) else MAX_SHORTS_PER_DAY
 
     def with_per_day(self, per_day: int) -> "Schedule":
         return replace(self, per_day=clamp_per_day(per_day))
@@ -224,13 +230,17 @@ def earliest_day(now: datetime, schedule: Schedule) -> date:
     return _local(now, schedule).date() + timedelta(1)
 
 
-def day_loads(count: int, per_day: int) -> List[int]:
+def day_loads(count: int, per_day: int, most: Optional[int] = None) -> List[int]:
     """Cuántos Shorts salen cada día: tantos días como `count / per_day` redondeado, y lo que
-    sobra, uno más en los primeros días (10 a 3 → [4, 3, 3]; 11 a 3 → [3, 3, 3, 2])."""
+    sobra, uno más en los primeros días (10 a 3 → [4, 3, 3]; 11 a 3 → [3, 3, 3, 2]).
+    `most`: los que caben en un día como mucho (con 6 al día, 8 Shorts eran [8]: el primero
+    caía a las 23:00 del día anterior)."""
     if count <= 0:
         return []
     per_day = max(per_day, 1)
     days = max(1, (count + per_day // 2) // per_day)
+    if most:
+        days = max(days, -(-count // most))
     base, extra = divmod(count, days)
     return [base + (1 if i < extra else 0) for i in range(days)]
 
@@ -246,7 +256,7 @@ def short_slots(first_day: date, count: int, schedule: Schedule,
         if len(free) < schedule.per_day:          # día a medias: lo que quepa, y se sigue mañana
             slots = free[len(free) - min(len(free), count):]
             day += timedelta(1)
-    for load in day_loads(count - len(slots), schedule.per_day):
+    for load in day_loads(count - len(slots), schedule.per_day, schedule.most_in_a_day()):
         slots += schedule.day_slots(day, load)
         day += timedelta(1)
     return slots
@@ -337,35 +347,64 @@ KILLS_TITLE = "Todas mis bajas"
 
 
 def propose_short_titles(series: str, shorts: Sequence[ShortCandidate], chapters: Sequence[Chapter],
-                         speakers: Optional[Mapping[str, Sequence[str]]] = None) -> Dict[str, str]:
+                         speakers: Optional[Mapping[str, Sequence[str]]] = None,
+                         enemies: Optional[Mapping[str, Sequence[str]]] = None) -> Dict[str, str]:
     """Título propuesto para cada Short (por nombre de archivo), numerados en el orden dado.
     Los de jefe llevan el título de su capítulo («Congregador de Carroña | LOTF #13», o
     «Jefe 2 | LOTF #13» hasta que se le pone nombre), para saber de un vistazo quién es.
-    Los de conversación o cinemática, quién habla si se leyó («Mint | LOTF #13»). Los demás,
+    Los de conversación o cinemática, quién habla si se leyó («Mint | LOTF #13»). Los de acción,
+    el enemigo que más se ve si se leyó («Fleder | The Witcher #11», Rezi 22 dic). Los demás,
     la misión en la que caen si su capítulo tiene nombre («Waka-gashira Wipeout! | GTA 3 #9»,
     Rezi 19 dic: mejor que «GTA 3 #9 4»)."""
     series = series.strip()
-    speakers = speakers or {}
-    titles = {}
-    missions = {s.file.name: mission_name(chapters, short_moment(s)) for s in shorts
-                if s.kind not in ("jefe", "fails", "bajas") and not speakers.get(s.file.name)}
-    repeated = Counter(name for name in missions.values() if name)
+    speakers, enemies = speakers or {}, enemies or {}
+    names = {s.file.name: _short_subject(s, chapters, speakers, enemies) for s in shorts}
+    # Lo que se repite entre Shorts (el mismo enemigo, misión, quien habla o jefe) se numera:
+    # (1), (2)… para que no haya dos títulos iguales (Rezi 22 dic: «Fleder (1)», como las misiones).
+    repeated = Counter(name for name in names.values() if name)
     seen: Counter = Counter()
+    titles = {}
     for number, short in enumerate(shorts, start=1):
-        if short.kind == "jefe":
-            who = short_boss(chapters, short)
-        elif short.kind == "fails":
-            who = DEATHS_TITLE
-        elif short.kind == "bajas":
-            who = KILLS_TITLE
+        who = names[short.file.name]
+        if who and repeated[who] > 1:
+            seen[who] += 1
+            who = f"{who} ({seen[who]})"
+        if who and series:
+            titles[short.file.name] = fit_title(who, series)
+        elif who:
+            titles[short.file.name] = who[:TITLE_MAX]
         else:
-            who = title_names(speakers.get(short.file.name, ()))
-            mission = missions.get(short.file.name, "")
-            if not who and mission:
-                seen[mission] += 1          # varios en la misma misión: (1), (2)… para no repetir
-                who = f"{mission} ({seen[mission]})" if repeated[mission] > 1 else mission
-        titles[short.file.name] = f"{who}{TITLE_SEPARATOR}{series}" if who and series else (who or f"{series} {number}")
+            suffix = f" {number}"           # «NTE #1 3»: el número no se pierde al acortar
+            titles[short.file.name] = (f"{series}{suffix}" if len(series) + len(suffix) <= TITLE_MAX
+                                       else f"{series[:TITLE_MAX - len(suffix) - 1].rstrip()}…{suffix}")
     return titles
+
+
+def _short_subject(short: ShortCandidate, chapters: Sequence[Chapter], speakers: Mapping[str, Sequence[str]],
+                   enemies: Mapping[str, Sequence[str]]) -> str:
+    """De qué va un Short, para su título ("" si no se sabe): el jefe, quién habla, el enemigo
+    que más se ve o la misión en la que cae."""
+    if short.kind == "jefe":
+        return short_boss(chapters, short)
+    if short.kind == "fails":
+        return DEATHS_TITLE
+    if short.kind == "bajas":
+        return KILLS_TITLE
+    return (title_names(speakers.get(short.file.name, ())) or next(iter(enemies.get(short.file.name, ())), "")
+            or mission_name(chapters, short_moment(short)))
+
+
+def fit_title(who: str, series: str) -> str:
+    """«Quién · Serie» dentro de los 100 caracteres de YouTube: si no cabe, se acorta la serie
+    (con «…»), que es lo que menos dice; un título más largo YouTube lo rechaza y no se subía nada."""
+    title = f"{who}{TITLE_SEPARATOR}{series}"
+    if len(title) <= TITLE_MAX:
+        return title
+    number = re.search(r"\s#\d+$", series)                 # el «#12» del final se queda
+    tail = number.group(0) if number else ""
+    room = TITLE_MAX - len(who) - len(TITLE_SEPARATOR) - len(tail) - 1
+    head = series[:len(series) - len(tail)]
+    return f"{who}{TITLE_SEPARATOR}{head[:room].rstrip()}…{tail}" if room >= 8 else who[:TITLE_MAX]
 
 
 def long_description(intro: str, chapters_text: str) -> str:
@@ -468,7 +507,8 @@ def build_plan(draft: PublishDraft, long_video: Optional[Path], chapters_text: s
                existing_long: Optional[ExistingVideo] = None,
                speakers: Optional[Mapping[str, Sequence[str]]] = None,
                montages: Sequence[MontageCandidate] = (),
-               previous: Optional[ExistingVideo] = None) -> List[UploadItem]:
+               previous: Optional[ExistingVideo] = None,
+               enemies: Optional[Mapping[str, Sequence[str]]] = None) -> List[UploadItem]:
     """Lo que falta por subir, en orden: el vídeo largo (si se sube) y luego los Shorts elegidos.
 
     Lo ya subido (`uploaded`) no entra ni ocupa día: si una subida se cortó, lo que falta sigue
@@ -480,11 +520,11 @@ def build_plan(draft: PublishDraft, long_video: Optional[Path], chapters_text: s
     Etiquetas de todo: las escritas, las del vídeo completo y las del capítulo anterior
     (`previous`), por ese orden."""
     ordered = ordered_shorts(shorts, draft.order)
-    speakers = speakers or {}
+    speakers, enemies = speakers or {}, enemies or {}
     base_tags = video_tags(parse_tags(draft.tags), existing_long.tags if existing_long else (),
                            previous.tags if previous else ())
     base = title_base(draft, existing_long)
-    proposed = propose_short_titles(base, ordered, chapters, speakers)
+    proposed = propose_short_titles(base, ordered, chapters, speakers, enemies)
     to_upload = [s for s in ordered if draft.choice(s.file.name).include and s.file not in uploaded]
     items: List[UploadItem] = []
     shorts_day = first_day
@@ -517,7 +557,7 @@ def build_plan(draft: PublishDraft, long_video: Optional[Path], chapters_text: s
         boss = boss_name(chapters, short_moment(short)) if short.kind == "jefe" else ""
         items.append(UploadItem(short.file, UploadKind.SHORT, title,
                                 with_speakers(description, names), when,
-                                short.kind, short.start, tags=video_tags([boss], names, base_tags),
+                                short.kind, short.start, tags=video_tags([boss], names, enemies.get(short.file.name, ())[:1], base_tags),
                                 thumbnail_at=thumbnail_second(short)))
     first_short_day = _local(slots[0], schedule).date() if slots else shorts_day
     shorts_days = (_local(slots[-1], schedule).date() - first_short_day).days + 1 if slots else 0
@@ -584,19 +624,20 @@ def montage_title(long_title: str, kind: str) -> str:
     found = chapter_number(long_title)
     if found and not _TRAILING_NUMBER.match(_SEPARATORS.split(long_title)[-1]):
         long_title = f"{long_title} #{found[1]}"
-    return f"{label}{TITLE_SEPARATOR}{long_title}"
+    return fit_title(label, long_title)
 
 
 def montage_days(first_day: date, shorts_days: int, count: int) -> List[date]:
     """Los montajes se reparten entre los días de los Shorts (a la misma hora), para que el
     canal tenga algo largo de vez en cuando: con 10 Shorts y 2 montajes, los días 4 y 7.
-    Sin Shorts que programar, uno al día desde el primero. Nunca el primer día de los Shorts,
-    que es cuando sale el capítulo (Rezi, 20 dic: el resumen de NTE salió a la vez que él)."""
+    Sin Shorts que programar, uno al día desde el día siguiente al primero. Nunca el primer día,
+    que es cuando sale el capítulo (Rezi, 20 dic: el resumen de NTE salió a la vez que él; sin
+    Shorts, como en Apex si no subes los de bajas y fails, también salía con él)."""
     if count <= 0:
         return []
     offsets: List[int] = []
     for k in range(count):          # nunca dos montajes el mismo día
-        wanted = max(1, (k + 1) * shorts_days // (count + 1)) if shorts_days > 0 else k
+        wanted = max(1, (k + 1) * shorts_days // (count + 1)) if shorts_days > 0 else k + 1
         offsets.append(max(wanted, offsets[-1] + 1) if offsets else wanted)
     return [first_day + timedelta(offset) for offset in offsets]
 

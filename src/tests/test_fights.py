@@ -83,6 +83,17 @@ class SharpFightsTest(unittest.TestCase):
         flat = [0.05] * 600                                     # siempre igual: nada destaca
         self.assertEqual(sharp_fights(flat, [True] * 600, self.s), [])
 
+    def test_a_fight_sounds_with_hits_an_engine_does_not(self):
+        """GTA 3 (22 dic): el motor de la avioneta y la lluvia suenan agudos pero sin golpes; las
+        peleas de Witcher 1 y los tiroteos de Apex tienen golpes en el 18-60 % de sus segundos."""
+        quiet = [0] * 600
+        self.assertEqual(sharp_fights(self._video(), [True] * 600, self.s, quiet), [])
+        hits = list(quiet)
+        for t in range(200, 240, 4):                          # un golpe cada 4 s: 25 %
+            hits[t] = 2
+        self.assertEqual(len(sharp_fights(self._video(), [True] * 600, self.s, hits)), 1)
+        self.assertEqual(len(sharp_fights(self._video(), [True] * 600, self.s, ())), 1)   # sin la señal: como antes
+
     def test_old_caches_without_sharp_give_nothing(self):
         self.assertEqual(sharp_fights([], [True] * 600, self.s), [])
 

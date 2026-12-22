@@ -360,6 +360,14 @@ class ClipChoiceTest(unittest.TestCase):
         signals = VideoSignals(4, [-30.0] * 4, [0.5, 0.01, 0.5, 0.5], [0.0] * 4, brightness=[0.4, 0.4, 0.02, 0.4])
         self.assertEqual(DeadTime(DetectionSettings()).seconds(signals), [False, True, True, False])
 
+    def test_a_fade_to_black_is_an_edge_but_not_dead(self):
+        """NTE 1, 1:18:41: el Short empezaba con 1,3 s de negro; la media del segundo no llega a negro."""
+        signals = VideoSignals(5, [-30.0] * 5, [0.5] * 5, [0.0] * 5, brightness=[0.3, 0.03, 0.1, 0.3, 0.3],
+                               blacks=[[1.2, 2.6], [3.9, 4.1]])
+        dead_time = DeadTime(DetectionSettings())
+        self.assertEqual(dead_time.seconds(signals), [False] * 5)
+        self.assertEqual(dead_time.edge_seconds(signals), [False, True, True, False, False])   # 0,2 s no cuentan
+
     def test_dark_but_moving_is_not_dead(self):
         # Witcher 1 de noche: una pelea a brillo 0,05 cambia 0,04-0,15; el negro de carga es 0,001
         signals = VideoSignals(4, [-30.0] * 4, [0.04, 0.12, 0.003, 0.01], [0.0] * 4,
