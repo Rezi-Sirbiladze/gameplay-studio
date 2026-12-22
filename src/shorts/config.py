@@ -226,6 +226,14 @@ class ScoringSettings:
     kills_short: int = 2                   # Bajas tuyas que necesita ese Short: una racha. Rezi (22 dic, Apex):
                                            # «si no es algo flipante no tiene sentido», «2 kills seguidas o
                                            # más mejor»; una suelta no es un Short. Sin rachas, ninguno.
+    # Peleas por el sonido (`planning.fights`): si el vídeo las tiene, son la acción de verdad.
+    fight_overlap: int = 10                # Un Short de acción tiene que pillar al menos estos s de
+                                           # pelea... (Rezi, 22 dic, Witcher 1: de 7, cinco «no tienen
+                                           # sentido, no hay acción»: andar, la taberna; las otras dos
+                                           # eran las peleas). Sin peleas en el vídeo, no se pide.
+    fight_same: int = 30                   # Ratos de pelea a menos de esto (s): la misma pelea, un Short.
+    fight_free_words: int = 3              # ...salvo que te oigas reaccionar mucho en él (GTA: el
+                                           # backflip). Witcher: los rechazados tenían 1 exclamación.
     # Puntuación de cinemáticas y diálogos (0-1): cuál se entiende mejor suelto en un Short.
     scene_weight_context: float = 0.40     # Escena entera (1) > su primer trozo (0,6) > un trozo
                                            # de en medio (0,3): sin el principio no se entiende.

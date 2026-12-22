@@ -1,5 +1,15 @@
 # Changelog
 
+## Motor 3.30.0 — 22 dic 2026 (Witcher 1: Shorts de acción solo con peleas)
+- Rezi: de 7 Shorts de acción de Witcher 1, cinco «no tienen sentido, no hay acción» (andar,
+  la taberna, saquear). Los cinco no pillaban ni un segundo de pelea; los dos buenos, sí.
+- Si el vídeo tiene peleas por el sonido (y no bajas anunciadas), un Short de acción tiene que
+  pillar 10 s que suenen a pelea (sin las pausas que unen una pelea), o llevar 3 exclamaciones
+  tuyas. Una pelea, un Short; una pelea sin Short entra aunque puntúe bajo.
+- Witcher 1 (`witcher1 11 v2`): 4 Shorts de acción, los 4 peleas (21:27, 26:47, 28:51, 36:37),
+  más las 2 conversaciones. La pelea con el caballero (52:48) no sale: ninguna ventana de 27 s
+  pasa la regla de «sin ratos parados».
+
 ## App 0.74.0 — 22 dic 2026 (Short de bajas)
 - **Short de bajas** (`MontageKind.KILLS`, «bajas»): en un juego que anuncia tus bajas (3 o más),
   un Short vertical con todas seguidas, 3-6 s antes de cada una, hasta 1:30. Se crea solo con el

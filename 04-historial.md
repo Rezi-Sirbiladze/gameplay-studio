@@ -403,6 +403,15 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
 - Sin Shorts de acción en Apex (bajas sueltas), Rezi pidió uno con todas las bajas juntas.
   `apex 75`: 15 bajas × 6 s = 1:30 (YouTube acepta Shorts verticales de hasta 3 min).
 
+## Motor 3.30.0 — Shorts de acción de Witcher 1 solo con peleas (22 dic)
+- Rezi rechazó 5 de 7 Shorts de acción («no hay acción»). Medido: solapaban 0 s con las
+  peleas por el sonido; los 2 buenos, 29 y 23 s. Regla: con peleas en el vídeo, un Short de
+  acción necesita 10 s agudos de pelea (o 3 exclamaciones), uno por pelea. Las exclamaciones
+  no bastaban para separar: los rechazados tenían 1 cada uno.
+- Primer intento con la pelea entera (unida por pausas de 30 s): salía un Short de andar y
+  saquear tras la pelea del caballero (13 s «de pelea», 9 agudos de verdad). Se cuentan solo
+  los segundos que suenan a pelea. Revisado con hojas de contacto.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

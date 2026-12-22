@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from dataclasses import replace
-from typing import List, Sequence
+from typing import List, Sequence, Tuple
 
 import numpy as np
 
@@ -22,7 +22,7 @@ class ActionScorer:
              count: int, taken: Sequence[Clip] = (), dead: Sequence[bool] = (),
              cuts: Sequence[float] = (), voice: Sequence[float] = (),
              exclaimed: Sequence[bool] = (), extra: int = 0, kills: Sequence[int] = (),
-             fired: Sequence[float] = ()) -> List[Clip]:
+             fired: Sequence[float] = (), fights: Sequence[Tuple[int, int]] = ()) -> List[Clip]:
         """Los `count` mejores tramos que no se solapen entre sí ni con `taken`.
 
         `dead` marca los segundos muertos (menús, avisos, cargas): un tramo con más de
@@ -35,20 +35,49 @@ class ActionScorer:
         hasta `extra` más (los siguientes mejores). `kills`: los segundos de tus bajas; si el
         juego las anuncia (`kills_min` o más), solo valen los tramos con una racha (`kills_short`).
         `fired`: segundos disparando (1/0); si se da, puntúa eso en vez del cambio de imagen
-        (Apex 75: atravesar un portal cambia mucho la imagen y no es acción).
+        (Apex 75: atravesar un portal cambia mucho la imagen y no es acción). `fights`: las
+        peleas por el sonido; si hay, un tramo tiene que pillar `fight_overlap` s de pelea (o
+        llevar `fight_free_words` exclamaciones tuyas).
         """
         chosen: List[Clip] = []
         windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed, kills, fired),
                          key=lambda c: c.score, reverse=True)
         top = windows[0].score if windows else 0.0
+        if fights:
+            windows = [c for c in windows if self._in_a_fight(c, fights, exclaimed)]
+        whole = _join(fights, self._s.fight_same)
         for clip in windows:
             if len(chosen) >= count + max(extra, 0):
                 break
-            if len(chosen) >= count and len(kills) < self._s.kills_min and not self._worth_extra(clip, top, exclaimed):
+            if len(chosen) >= count and len(kills) < self._s.kills_min and not self._worth_extra(clip, top, exclaimed) \
+                    and not self._new_fight(clip, fights, (*taken, *chosen)):
                 continue
+            if any(self._same_fight(clip, other, whole) for other in chosen):
+                continue                 # una pelea, un Short (el mejor rato): mejor pocos y buenos
             if not any(clip.overlaps(other, self._s.min_gap) for other in (*taken, *chosen)):
                 chosen.append(clip)
         return chosen
+
+    @staticmethod
+    def _same_fight(clip: Clip, other: Clip, fights: Sequence[Tuple[int, int]]) -> bool:
+        return any(min(clip.end, b) > max(clip.start, a) and min(other.end, b) > max(other.start, a)
+                   for a, b in fights)
+
+    def _new_fight(self, clip: Clip, fights: Sequence[Tuple[int, int]], shown: Sequence[Clip]) -> bool:
+        """¿Es de una pelea que aún no tiene Short? Entonces no es relleno (Witcher 1: la pelea
+        con el caballero, 52:48, puntuaba bajo y se quedaba fuera)."""
+        fought = sum(max(0, min(clip.end, b) - max(clip.start, a)) for a, b in fights)
+        if fought < min(self._s.fight_overlap, clip.duration):
+            return False
+        for a, b in _join(fights, self._s.fight_same):       # la pelea entera, no cada racha
+            if min(clip.end, b) > max(clip.start, a):
+                return not any(min(o.end, b) > max(o.start, a) for o in shown)
+        return False
+
+    def _in_a_fight(self, clip: Clip, fights: Sequence[Tuple[int, int]], exclaimed: Sequence[bool]) -> bool:
+        fought = sum(max(0, min(clip.end, b) - max(clip.start, a)) for a, b in fights)
+        said = sum(1 for i in range(clip.start, min(clip.end, len(exclaimed))) if exclaimed[i])
+        return fought >= min(self._s.fight_overlap, clip.duration) or said >= self._s.fight_free_words
 
     def _worth_extra(self, clip: Clip, top: float, exclaimed: Sequence[bool]) -> bool:
         """Un Short de más (para llenar en un vídeo comentado) tiene que destacar de verdad:
@@ -154,6 +183,16 @@ def avoid_cutting_speech(clip: Clip, voice: Sequence[float], snap: int, total: i
     # el clip acaba en `end` (excluido): el último segundo que suena es end - 1
     end = next((e for e in range(clip.end, min(clip.end + snap, total) + 1) if silent(e - 1) or silent(e)), clip.end)
     return replace(clip, start=start, end=end)
+
+
+def _join(runs: Sequence[Tuple[int, int]], gap: int) -> List[Tuple[int, int]]:
+    joined: List[Tuple[int, int]] = []
+    for a, b in sorted(runs):
+        if joined and a - joined[-1][1] <= gap:
+            joined[-1] = (joined[-1][0], max(b, joined[-1][1]))
+        else:
+            joined.append((a, b))
+    return joined
 
 
 def _long_run_ends(flags: Sequence[bool], length: int) -> List[float]:

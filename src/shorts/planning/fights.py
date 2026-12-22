@@ -49,6 +49,19 @@ def sharp_fights(sharp: Sequence[float], playing: Sequence[bool],
     """Las peleas `(desde, hasta)`: la media de agudos (jugando) por encima de
     `fight_sharp_ratio` × la mediana del vídeo, unidas si están cerca y con bastantes
     segundos agudos. [] sin señal de agudos (cachés antiguas o vídeo sin audio)."""
+    return [(a, b) for a, b, _ in _fight_runs(sharp, playing, settings)]
+
+
+def fighting_seconds(sharp: Sequence[float], playing: Sequence[bool],
+                     settings: DetectionSettings) -> List[Tuple[int, int]]:
+    """Dentro de las peleas, solo los ratos en que de verdad suena a pelea (sin las pausas de
+    hasta `fight_join` s que unen una pelea). Witcher 1 (22 dic): un Short de 53:34 pillaba 13 s
+    de «pelea» y era andar y saquear tras ella; los segundos agudos eran 9."""
+    return [run for _, _, runs in _fight_runs(sharp, playing, settings) for run in runs]
+
+
+def _fight_runs(sharp: Sequence[float], playing: Sequence[bool], settings: DetectionSettings):
+    """(desde, hasta, rachas agudas dentro) de cada pelea."""
     total = min(len(sharp), len(playing))
     if total == 0:
         return []
@@ -64,12 +77,16 @@ def sharp_fights(sharp: Sequence[float], playing: Sequence[bool],
     counted = np.convolve(live.astype(float), window, "same")
     mean = summed / np.maximum(counted, 1e-9)
     flags = live & (counted >= settings.fight_live_share * len(window)) & (mean > settings.fight_sharp_ratio * base)
-    runs: List[List[int]] = []          # [desde, hasta, segundos agudos]
+    runs: List[list] = []          # [desde, hasta, segundos agudos, rachas seguidas]
     for second in np.flatnonzero(flags):
         second = int(second)
         if runs and second - runs[-1][1] <= settings.fight_join:
+            if second == runs[-1][1]:
+                runs[-1][3][-1] = (runs[-1][3][-1][0], second + 1)
+            else:
+                runs[-1][3].append((second, second + 1))
             runs[-1][1] = second + 1
             runs[-1][2] += 1
         else:
-            runs.append([second, second + 1, 1])
-    return [(a, b) for a, b, count in runs if count >= settings.fight_min_sharp]
+            runs.append([second, second + 1, 1, [(second, second + 1)]])
+    return [(a, b, inside) for a, b, count, inside in runs if count >= settings.fight_min_sharp]

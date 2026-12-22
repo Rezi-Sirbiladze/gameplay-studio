@@ -26,6 +26,7 @@ from ..detection import EventDetector, Interval, split_by_flag
 from .action import ActionScorer, avoid_cutting_speech, percentile_ranks
 from .boss import BossClipBuilder
 from .dead_time import DeadTime, lit_change
+from .fights import fighting_seconds, playing_seconds
 from .models import Clip, ClipKind
 from .scenes import SceneContext, SceneScorer
 from .selection import ClipSelector
@@ -81,9 +82,12 @@ class ClipPlanner:
                 dead = [d or (t < len(signals.hud) and signals.hud[t] < self._s.kill_hud_gone)
                         for t, d in enumerate(dead)]
                 fired = [1.0 if v >= self._d.shot_second else 0.0 for v in signals.shots]
+            # Peleas por el sonido (Witcher 1): con bajas anunciadas ya mandan las rachas.
+            brawls = [] if fired else fighting_seconds(signals.sharp, playing_seconds(dead, signals.hud, self._d,
+                                                                                       signals.duration), self._d)
             best = self._action.best(signals.loudness_db, lit, self._s.action_clips, avoid, dead,
                                      signals.cuts, signals.voice_db, exclaimed,
-                                     self._room(clips, exclaimed, kills), kills, fired)
+                                     self._room(clips, exclaimed, kills), kills, fired, brawls)
             best = [avoid_cutting_speech(clip, signals.voice_db, self._s.speech_snap, signals.duration)
                     for clip in best]
             clips += [self._dead_time.trim_edges(clip, dead) for clip in best]

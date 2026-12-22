@@ -58,6 +58,15 @@ class SharpFightsTest(unittest.TestCase):
         a, b = fights[0]
         self.assertTrue(195 <= a <= 205 and 235 <= b <= 245, fights)
 
+    def test_inside_a_fight_only_the_seconds_that_sound_like_one(self):
+        from shorts.planning.fights import fighting_seconds
+        sharp = self._video()
+        for t in range(255, 280):
+            sharp[t] = 0.05
+        inside = fighting_seconds(sharp, [True] * 600, self.s)
+        self.assertEqual(len(inside), 2)                       # la pausa de 240 a 255 no cuenta
+        self.assertTrue(all(b <= 250 or a >= 250 for a, b in inside))
+
     def test_close_runs_join_into_one_fight(self):
         sharp = self._video()
         for t in range(255, 280):            # vuelve a pelear a los 15 s: la misma pelea
@@ -185,3 +194,58 @@ class CachedNoticesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActionShortsNeedAFightTest(unittest.TestCase):
+    """Rezi (22 dic, Witcher 1): cinco Shorts de acción «no tienen sentido, no hay acción»."""
+
+    def _video(self):
+        n = 400
+        loud, scene = [-40.0] * n, [0.3] * n
+        for t in range(100, 130):              # andar por la ciudad: ruidoso y con mucho movimiento
+            loud[t], scene[t] = -5.0, 0.9
+        for t in range(250, 290):              # la pelea: algo menos ruidosa
+            loud[t], scene[t] = -12.0, 0.6
+        return loud, scene
+
+    def test_with_sound_fights_only_windows_in_a_fight(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        loud, scene = self._video()
+        scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
+        alone = scorer.best(loud, scene, 1)
+        self.assertTrue(alone[0].start < 140)                                  # sin peleas: el paseo
+        picked = scorer.best(loud, scene, 2, fights=[(250, 290)])
+        self.assertEqual(len(picked), 1)                                       # mejor uno que relleno
+        self.assertTrue(250 - 20 <= picked[0].start < 290)
+
+    def test_a_big_reaction_still_counts(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        loud, scene = self._video()
+        said = [t in (105, 110, 115) for t in range(400)]                      # «ostras», «backflip»…
+        scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
+        picked = scorer.best(loud, scene, 2, exclaimed=said, fights=[(250, 290)])
+        self.assertTrue(any(c.start < 140 for c in picked))
+
+    def test_every_fight_gets_its_short_even_if_quiet(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        loud, scene = self._video()
+        for t in range(330, 370):              # otra pelea, bajita
+            loud[t], scene[t] = -30.0, 0.4
+        scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
+        picked = scorer.best(loud, scene, 1, extra=5, fights=[(250, 290), (330, 370)])
+        self.assertEqual(len(picked), 2)
+        self.assertTrue(any(c.start >= 300 for c in picked))
+
+    def test_one_short_per_fight(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        n = 400
+        loud, scene = [-40.0] * n, [0.3] * n
+        for t in range(150, 260):              # una pelea larga y ruidosa: daría para dos Shorts
+            loud[t], scene[t] = -5.0, 0.9
+        scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
+        self.assertGreaterEqual(len(scorer.best(loud, scene, 3)), 2)
+        self.assertEqual(len(scorer.best(loud, scene, 3, fights=[(150, 260)])), 1)
