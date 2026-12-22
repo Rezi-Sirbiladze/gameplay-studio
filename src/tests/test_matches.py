@@ -143,17 +143,20 @@ class KillShortsTest(unittest.TestCase):
                               SelectionSettings(max_shorts=10))
         return planner.plan(signals, kills=kill_seconds)
 
-    def test_every_short_shows_a_kill_with_what_leads_to_it(self):
-        seconds = [1000, 1500, 1510, 2000, 2500]
+    def test_every_short_shows_a_streak_with_what_leads_to_it(self):
+        seconds = [t + k for t in (1000, 1500, 2000, 2500) for k in (0, 4, 8)]
         clips = self.plan(seconds)
         self.assertGreater(len(clips), ScoringSettings().action_clips)     # más de 3: son fiables
         for c in clips:
-            self.assertTrue(any(c.start + 6 <= k <= c.end - 3 for k in seconds), c)
-        self.assertTrue(any(c.start <= 1500 and c.end > 1510 for c in clips))
+            self.assertGreaterEqual(sum(c.start + 6 <= k <= c.end - 3 for k in seconds), 3, c)
+        self.assertTrue(any(c.start <= 1500 and c.end > 1508 for c in clips))
+
+    def test_single_kills_make_no_shorts(self):
+        self.assertEqual(self.plan([1000, 1500, 1510, 2000, 2500]), [])
 
     def test_the_scoreboard_after_the_kill_is_left_out(self):
         hud = [0.0 if 1012 <= t < 1100 else 0.8 for t in range(3000)]
-        clip = next(c for c in self.plan([1000, 1500, 2000], hud) if c.start < 1000 < c.end)
+        clip = next(c for c in self.plan([996, 1000, 1004, 1500, 2000], hud) if c.start < 1000 < c.end)
         self.assertLessEqual(clip.end, 1012)
 
     def test_without_kill_notices_nothing_changes(self):
@@ -220,7 +223,7 @@ class FiredWindowsTest(unittest.TestCase):
         for t in range(40, 60):
             scene[t] = 1.0                      # el portal: mucho cambio de imagen
         fired = [1.0 if 120 <= t < 140 else 0.0 for t in range(total)]
-        kills = [60, 75, 140, 150]
+        kills = [60, 64, 68, 140, 144, 148]
         scorer = ActionScorer(ScoringSettings())
         best = lambda shots: scorer.best([-20.0] * total, scene, 1, kills=kills, fired=shots)[0]
         self.assertLess(best(()).start, 100)

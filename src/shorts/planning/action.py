@@ -33,7 +33,7 @@ class ActionScorer:
         `voice` (vídeo comentado): suma si reaccionas en el tramo (`reaction_seconds`), y
         `exclaimed` si dices una de tus palabras de reacción. Después de los `count` mejores,
         hasta `extra` más (los siguientes mejores). `kills`: los segundos de tus bajas; si el
-        juego las anuncia (`kills_min` o más), solo valen los tramos que enseñan alguna.
+        juego las anuncia (`kills_min` o más), solo valen los tramos con una racha (`kills_short`).
         `fired`: segundos disparando (1/0); si se da, puntúa eso en vez del cambio de imagen
         (Apex 75: atravesar un portal cambia mucho la imagen y no es acción).
         """
@@ -105,7 +105,8 @@ class ActionScorer:
                if dead_sum[start + window] - dead_sum[start] <= self._s.action_max_dead
                and cut_sum[start + window] - cut_sum[start] <= self._s.action_max_cuts
                and calm_sum[start + window] - calm_sum[min(start + calm_run, start + window)] == 0
-               and (not needs_kill or kill_sum[start + window - tail] > kill_sum[start + lead])]
+               and (not needs_kill
+                    or kill_sum[start + window - tail] - kill_sum[start + lead] >= self._s.kills_short)]
 
         max_scene = max((r[3] for r in raw), default=0.0) or 1.0
         return [

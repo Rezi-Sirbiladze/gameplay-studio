@@ -1,5 +1,11 @@
 # Changelog
 
+## Motor 3.29.0 — 22 dic 2026 (Shorts de acción solo con rachas)
+- En un juego que anuncia tus bajas, un Short de acción necesita una racha: 3 bajas tuyas en el
+  Short (`kills_short`, un equipo entero). Sin rachas no hay Shorts de acción; el resumen y el Short
+  de fails siguen igual. Rezi (Apex 75): «si no es algo flipante no tiene sentido» y «los fails sí».
+  `apex 75`: 0 Shorts (las bajas van sueltas, nunca 2 en el mismo Short).
+
 ## Motor 3.28.0 / App 0.73.0 — 22 dic 2026 (Apex: disparos, caídas y portales)
 Rezi tras ver Apex 75: «confunde acción cuando entras en void», «salen los carteles de en qué
 posición quedaste pero no cuando te noquearon», «quiero que el resumen sea cuando yo estoy disparando».

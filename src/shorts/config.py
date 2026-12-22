@@ -222,7 +222,10 @@ class ScoringSettings:
     kill_hud_gone: float = 0.25            # Sin el HUD (por debajo de esto) es el inventario o la tabla
                                            # del final: segundos muertos en un Short con bajas.
     kills_min: int = 3                     # Con al menos estas bajas en el vídeo, un Short de acción
-                                           # tiene que llevar alguna, y se hacen hasta llenar el máximo.
+                                           # tiene que llevar `kills_short`, y se hacen hasta llenar el máximo.
+    kills_short: int = 3                   # Bajas tuyas que necesita ese Short: una racha (un equipo entero).
+                                           # Rezi (22 dic, Apex): «si no es algo flipante no tiene sentido»;
+                                           # una baja suelta no es un Short. Sin rachas, ningún Short de acción.
     # Puntuación de cinemáticas y diálogos (0-1): cuál se entiende mejor suelto en un Short.
     scene_weight_context: float = 0.40     # Escena entera (1) > su primer trozo (0,6) > un trozo
                                            # de en medio (0,3): sin el principio no se entiende.

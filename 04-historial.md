@@ -394,6 +394,11 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
 - Fails: se va tu HUD 1-3 s antes del cartel; cada fail acaba ahí.
 - La pista del juego de la caché se completó con la señal nueva (lo mismo que haría el motor).
 
+## Motor 3.29.0 — Apex sin Shorts sueltos (22 dic)
+- Rezi: el resumen de 3.28 «mucho mejor»; los Shorts de Apex no los subiría salvo algo flipante;
+  el de fails sí. Ahora un Short de acción en un juego con bajas pide 3 tuyas (una racha). En
+  `apex 75` no hay ninguna: 0 Shorts. Los demás juegos no anuncian bajas: no cambian.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |
