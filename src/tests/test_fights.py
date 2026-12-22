@@ -249,3 +249,15 @@ class ActionShortsNeedAFightTest(unittest.TestCase):
         scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
         self.assertGreaterEqual(len(scorer.best(loud, scene, 3)), 2)
         self.assertEqual(len(scorer.best(loud, scene, 3, fights=[(150, 260)])), 1)
+
+    def test_a_fight_with_still_moments_still_gets_its_short(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        n = 400
+        loud, scene = [-40.0] * n, [0.3] * n
+        for t in range(200, 240):
+            loud[t], scene[t] = -10.0, (0.05 if t % 10 < 4 else 0.7)   # golpes y esperas de 4 s
+        scorer = ActionScorer(ScoringSettings(skip_start=0, skip_end=0))
+        self.assertFalse(any(185 <= c.start < 230 for c in scorer.best(loud, scene, 3)))
+        picked = scorer.best(loud, scene, 3, fights=[(200, 240)])
+        self.assertTrue(any(185 <= c.start < 230 for c in picked))

@@ -40,7 +40,7 @@ class ActionScorer:
         llevar `fight_free_words` exclamaciones tuyas).
         """
         chosen: List[Clip] = []
-        windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed, kills, fired),
+        windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed, kills, fired, fights),
                          key=lambda c: c.score, reverse=True)
         top = windows[0].score if windows else 0.0
         if fights:
@@ -90,7 +90,11 @@ class ActionScorer:
     def score_windows(self, loudness_db: Sequence[float], scene: Sequence[float],
                       dead: Sequence[bool] = (), cuts: Sequence[float] = (),
                       voice: Sequence[float] = (), exclaimed: Sequence[bool] = (),
-                      kills: Sequence[int] = (), fired: Sequence[float] = ()) -> List[Clip]:
+                      kills: Sequence[int] = (), fired: Sequence[float] = (),
+                      fights: Sequence[Tuple[int, int]] = ()) -> List[Clip]:
+        """`fights`: ratos que suenan a pelea. Un tramo con `fight_overlap` s de ellos vale
+        aunque tenga ratos parados: en una pelea se espera, se esquiva, se habla (Witcher 1, la
+        pelea con el caballero a 52:48; Rezi la quería)."""
         total, window = len(loudness_db), self._s.clip_duration
         if total < window:
             return []
@@ -119,9 +123,14 @@ class ActionScorer:
         needs_kill = len(kills) >= self._s.kills_min
         lead = min(self._s.kill_lead, window - 1)
         tail = min(self._s.kill_tail, window - 1 - lead)
-        loud_sum, intense_sum, scene_sum, dead_sum, cut_sum, calm_sum, reaction_sum, said_sum, kill_sum = map(
+        fighting = [0.0] * total
+        for a, b in fights:
+            for second in range(max(0, a), min(total, b)):
+                fighting[second] = 1.0
+        loud_sum, intense_sum, scene_sum, dead_sum, cut_sum, calm_sum, reaction_sum, said_sum, kill_sum, fight_sum = map(
             _prefix_sums, (percentiles, intense, moving, dead_flags, cut_counts, calm_ends, reactions, exclamations,
-                           killed))
+                           killed, fighting))
+        in_fight = min(self._s.fight_overlap, window)
         calm_run = self._s.action_max_calm  # una racha que acaba en i empezó en i - calm_run
         raw = [(start,
                 (loud_sum[start + window] - loud_sum[start]) / window,
@@ -133,7 +142,8 @@ class ActionScorer:
                for start in range(first, last + 1)
                if dead_sum[start + window] - dead_sum[start] <= self._s.action_max_dead
                and cut_sum[start + window] - cut_sum[start] <= self._s.action_max_cuts
-               and calm_sum[start + window] - calm_sum[min(start + calm_run, start + window)] == 0
+               and (calm_sum[start + window] - calm_sum[min(start + calm_run, start + window)] == 0
+                    or (fights and fight_sum[start + window] - fight_sum[start] >= in_fight))
                and (not needs_kill
                     or kill_sum[start + window - tail] - kill_sum[start + lead] >= self._s.kills_short)]
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Motor 3.30.1 — 22 dic 2026 (la pelea con el caballero)
+- Rezi la quería en Shorts. Un tramo con 10 s que suenan a pelea vale aunque tenga ratos
+  parados (en una pelea se espera y se esquiva). Witcher 1: 5 Shorts de acción, todos peleas
+  (21:48, 26:27, 29:12, 36:37, 52:42); los otros tres se movieron a un rato con más pelea.
+
 ## Motor 3.30.0 — 22 dic 2026 (Witcher 1: Shorts de acción solo con peleas)
 - Rezi: de 7 Shorts de acción de Witcher 1, cinco «no tienen sentido, no hay acción» (andar,
   la taberna, saquear). Los cinco no pillaban ni un segundo de pelea; los dos buenos, sí.
