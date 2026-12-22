@@ -18,13 +18,13 @@ from shorts.detection import EventDetector, Interval, split_by_flag
 from shorts.planning.action import ActionScorer
 from shorts.planning.boss import BossClipBuilder
 from shorts.planning.dead_time import DeadTime, lit_change
-from shorts.planning.fights import playing_seconds, sharp_fights
+from shorts.planning.fights import playing_seconds, sharp_fights, shootouts
 from shorts.planning.kills import hud_shown
 
 from shorts.speech import exclamation_seconds, saved_words
 
 from .chapter_detector import boss_attempts, chapter_labels
-from ..domain.deaths import all_deaths, death_pieces, deaths_short
+from ..domain.deaths import all_deaths, death_pieces, deaths_short, fall_moments
 from ..domain.highlights import (INTRO_SEARCH, DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
                                  summary_cuts)
 from ..domain.matches import real_menus
@@ -64,12 +64,14 @@ class SignalsMontageSource(MontageSource):
             return None
         options = options.normalized()
         menus = real_menus(menus, analysis.signals.hud, self._d.fight_hud)
-        setbacks = lambda deaths: death_pieces(deaths, len(scores), results)
         scores, dead = analysis.scores(), [*analysis.dead_runs(), *menus]   # los menús, como pantallas muertas
         if options.kind in (MontageKind.SUMMARY, MontageKind.DEATHS):   # carteles y reintentos contra jefes
             deaths = all_deaths(deaths, analysis.boss_deaths(self._d))
+            falls = fall_moments(results, analysis.signals.hud)   # perder una partida: cuando caes, no el cartel
+            deaths, results = sorted(falls.get(d, d) for d in deaths), list(falls.values())
+        setbacks = lambda deaths: death_pieces(deaths, len(scores), results)
         if options.kind is MontageKind.DEATHS:
-            return deaths_short(deaths, len(scores), analysis.dead) if len(deaths) >= MIN_DEATHS_SHORT else []
+            return deaths_short(deaths, len(scores), analysis.dead, results) if len(deaths) >= MIN_DEATHS_SHORT else []
         if output_dir is not None:      # lo que tú celebras («ostras», «backflip») también cuenta
             scores = with_reactions(scores, self._exclaimed(analysis, output_dir, video))
         if options.kind is MontageKind.SUMMARY and len(chapters) >= 2:   # con capítulos: por actos
@@ -77,11 +79,13 @@ class SignalsMontageSource(MontageSource):
                         if s.kind in FEATURED_KINDS for part in (s.parts or ((s.start, s.end),))]
             kills = [k.second for k in (saved_kills(output_dir, video) if output_dir else None) or []]
             blocked = [*dead, *analysis.not_playing()] if kills else dead
-            acts = scripted_summary(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
+            shooting = analysis.shootouts(self._d, blocked) if kills else []
+            zones = [] if shooting else analysis.fight_zones(self._scoring)   # con tiroteos: solo disparando
+            acts = scripted_summary(scores, analysis.signals.loudness_db, zones,
                                     analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
                                     blocked, chapters, analysis.black(self._d), featured,
-                                    [] if kills else analysis.sharp_fights(self._d, menus), notices, kills)
-            return with_outro(_with_deaths(acts, setbacks(deaths)), self._outro(analysis, output_dir, video, dead))
+                                    shooting if kills else analysis.sharp_fights(self._d, menus), notices, kills)
+            return with_outro(_with_deaths(acts, setbacks(deaths)), self._outro(analysis, output_dir, video, blocked, bool(kills)))
         if options.kind is MontageKind.SUMMARY:       # el vídeo entero: aquí sí entra lo de los Shorts
             cuts = summary_cuts(scores, analysis.signals.loudness_db, analysis.fight_zones(self._scoring),
                                 analysis.boss_fights(self._d, self._scoring), analysis.bosses, analysis.scenes,
@@ -104,11 +108,11 @@ class SignalsMontageSource(MontageSource):
         return intro_shots(scores, free_cine) + plays if plays else []
 
     def _outro(self, analysis: "_Analysis", output_dir: Optional[Path], video: Path,
-               blocked: Sequence[Range]) -> List[MontagePiece]:
+               blocked: Sequence[Range], by_matches: bool = False) -> List[MontagePiece]:
         """Tu despedida al final del vídeo (de la transcripción; si no hay, los últimos 10 s)."""
         words = [(w.start, w.text) for w in saved_words(output_dir, video)] if output_dir else []
         return outro_piece(words, len(analysis.scores()), blocked,
-                           analysis.black(self._d))
+                           analysis.black(self._d), by_matches)
 
     def _exclaimed(self, analysis: "_Analysis", output_dir: Path, video: Path) -> List[bool]:
         """Tus exclamaciones (de la transcripción que guardó el motor; ninguna si no hay)."""
@@ -182,6 +186,16 @@ class _Analysis:
         lit = getattr(self, "lit", s.scene)
         return [b < detection.dead_pure_black or (b < DARK_LEVEL and (i >= len(lit) or lit[i] < detection.dead_scene))
                 for i, b in enumerate(s.brightness)]
+
+    def shootouts(self, detection: DetectionSettings, blocked: Sequence[Range]) -> List[Range]:
+        """Los tiroteos (ráfagas de disparos mientras juegas, fuera de `blocked`). [] si la caché
+        no tiene la señal."""
+        total = len(self.signals.shots)
+        playing = [True] * total
+        for a, b in blocked:
+            for s in range(max(0, a), min(total, b)):
+                playing[s] = False
+        return shootouts(self.signals.shots, playing, detection)
 
     def sharp_fights(self, detection: DetectionSettings, menus: Sequence[Range]) -> List[Range]:
         """Las peleas por el sonido (agudos del juego mientras se juega; sin los menús)."""

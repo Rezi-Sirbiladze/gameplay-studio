@@ -182,6 +182,72 @@ class ResultsTest(unittest.TestCase):
         self.assertLessEqual(sum(p.end - p.start for p in six), SHORT_MAX)
 
 
+class ShootoutsTest(unittest.TestCase):
+    def test_bursts_of_shots_are_shootouts_and_walking_is_not(self):
+        from shorts.config import DetectionSettings
+        from shorts.planning.fights import shootouts
+        shots = [1, 0, 0, 1] * 10 + [4, 9, 6, 0, 5, 3] + [0, 1, 1] * 10 + [2, 3, 2, 2]
+        found = shootouts(shots, [True] * len(shots), DetectionSettings())
+        self.assertEqual(found, [(40, 46)])
+        self.assertEqual(shootouts(shots, [False] * len(shots), DetectionSettings()), [])
+        self.assertEqual(shootouts([], [], DetectionSettings()), [])
+
+    def test_shots_per_second_counts_sudden_loud_hits(self):
+        import tempfile
+        import numpy as np
+        from shorts.analysis.audio import shots_per_second
+        rate = 8000
+        rng = np.random.default_rng(0)
+        audio = rng.normal(0, 200, rate * 6)
+        for k in range(5):                      # 5 disparos en el segundo 3
+            start = 3 * rate + k * 1500
+            audio[start:start + 300] = rng.normal(0, 12000, 300)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.raw"
+            np.clip(audio, -32000, 32000).astype("<i2").tofile(path)
+            shots = shots_per_second(path, rate)
+        self.assertEqual(len(shots), 6)
+        self.assertEqual(shots[3], 5)
+        self.assertEqual(sum(shots) - shots[3], 0)
+
+
+class FiredWindowsTest(unittest.TestCase):
+    def test_with_shots_a_shootout_beats_a_portal(self):
+        from shorts.config import ScoringSettings
+        from shorts.planning.action import ActionScorer
+        total = 200
+        scene = [0.3] * total
+        for t in range(40, 60):
+            scene[t] = 1.0                      # el portal: mucho cambio de imagen
+        fired = [1.0 if 120 <= t < 140 else 0.0 for t in range(total)]
+        kills = [60, 75, 140, 150]
+        scorer = ActionScorer(ScoringSettings())
+        best = lambda shots: scorer.best([-20.0] * total, scene, 1, kills=kills, fired=shots)[0]
+        self.assertLess(best(()).start, 100)
+        self.assertGreater(best(fired).start, 100)
+
+
+class FallMomentsTest(unittest.TestCase):
+    def test_a_lost_match_falls_when_your_hud_goes_not_at_the_sign(self):
+        from shorts_app.domain.deaths import fall_moments
+        hud = [0.7] * 100 + [0.1] * 8 + [0.7] * 50 + [0.1] * 40
+        self.assertEqual(fall_moments([106, 150, 195], hud), {106: 100, 150: 150, 195: 195})
+
+    def test_the_fails_short_stops_when_you_fall(self):
+        from shorts_app.domain.deaths import deaths_short
+        ends = [p.end for p in deaths_short([100, 300, 500], 1000, results=[300])]
+        self.assertEqual(ends, [102, 301, 502])
+
+
+class SilentOutroTest(unittest.TestCase):
+    def test_no_farewell_without_voice_when_the_video_ends_without_playing(self):
+        from shorts_app.domain.highlights import outro_piece
+        self.assertEqual(outro_piece([], 300, [(280, 300)], by_matches=True), [])
+        self.assertEqual(len(outro_piece([], 300, [(280, 300)])), 1)
+        self.assertEqual(len(outro_piece([], 300, [], by_matches=True)), 1)
+        self.assertEqual(len(outro_piece([(285.0, "pues nada gente")], 300, [(295, 300)], by_matches=True)), 1)
+
+
 class FailsCoverTest(unittest.TestCase):
     def test_the_cover_shows_the_result_sign_with_long_pieces_too(self):
         from shorts_app.domain.publishing import ShortCandidate, thumbnail_second

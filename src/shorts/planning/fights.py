@@ -27,6 +27,23 @@ def playing_seconds(dead: Sequence[bool], hud: Sequence[float], settings: Detect
     return alive.tolist()
 
 
+def shootouts(shots: Sequence[int], playing: Sequence[bool],
+              settings: DetectionSettings) -> List[Tuple[int, int]]:
+    """Los tiroteos `(desde, hasta)`: segundos jugando con ráfagas de golpes secos (disparos),
+    unidos si están cerca, con algún segundo de ráfaga y bastantes golpes. [] sin la señal
+    (cachés antiguas). Rezi (22 dic, Apex): «quiero que el resumen sea cuando yo estoy disparando»."""
+    total = min(len(shots), len(playing))
+    runs: List[List[int]] = []
+    for second in range(total):
+        if playing[second] and shots[second] >= settings.shot_second:
+            if runs and second - runs[-1][1] <= settings.shot_join:
+                runs[-1][1] = second + 1
+            else:
+                runs.append([second, second + 1])
+    return [(a, b) for a, b in runs
+            if max(shots[a:b]) >= settings.shot_peak and sum(shots[a:b]) >= settings.shot_total]
+
+
 def sharp_fights(sharp: Sequence[float], playing: Sequence[bool],
                  settings: DetectionSettings) -> List[Tuple[int, int]]:
     """Las peleas `(desde, hasta)`: la media de agudos (jugando) por encima de

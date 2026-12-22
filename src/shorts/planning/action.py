@@ -21,7 +21,8 @@ class ActionScorer:
     def best(self, loudness_db: Sequence[float], scene: Sequence[float],
              count: int, taken: Sequence[Clip] = (), dead: Sequence[bool] = (),
              cuts: Sequence[float] = (), voice: Sequence[float] = (),
-             exclaimed: Sequence[bool] = (), extra: int = 0, kills: Sequence[int] = ()) -> List[Clip]:
+             exclaimed: Sequence[bool] = (), extra: int = 0, kills: Sequence[int] = (),
+             fired: Sequence[float] = ()) -> List[Clip]:
         """Los `count` mejores tramos que no se solapen entre sí ni con `taken`.
 
         `dead` marca los segundos muertos (menús, avisos, cargas): un tramo con más de
@@ -33,9 +34,11 @@ class ActionScorer:
         `exclaimed` si dices una de tus palabras de reacción. Después de los `count` mejores,
         hasta `extra` más (los siguientes mejores). `kills`: los segundos de tus bajas; si el
         juego las anuncia (`kills_min` o más), solo valen los tramos que enseñan alguna.
+        `fired`: segundos disparando (1/0); si se da, puntúa eso en vez del cambio de imagen
+        (Apex 75: atravesar un portal cambia mucho la imagen y no es acción).
         """
         chosen: List[Clip] = []
-        windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed, kills),
+        windows = sorted(self.score_windows(loudness_db, scene, dead, cuts, voice, exclaimed, kills, fired),
                          key=lambda c: c.score, reverse=True)
         top = windows[0].score if windows else 0.0
         for clip in windows:
@@ -58,7 +61,7 @@ class ActionScorer:
     def score_windows(self, loudness_db: Sequence[float], scene: Sequence[float],
                       dead: Sequence[bool] = (), cuts: Sequence[float] = (),
                       voice: Sequence[float] = (), exclaimed: Sequence[bool] = (),
-                      kills: Sequence[int] = ()) -> List[Clip]:
+                      kills: Sequence[int] = (), fired: Sequence[float] = ()) -> List[Clip]:
         total, window = len(loudness_db), self._s.clip_duration
         if total < window:
             return []
@@ -70,6 +73,7 @@ class ActionScorer:
         measured = min(len(scene), total)  # sin señal de imagen no se sabe si está parado
         scene = list(scene)[:total] + [0.0] * max(total - len(scene), 0)
 
+        moving = (list(fired)[:total] + [0.0] * max(total - len(fired), 0)) if fired else scene
         dead_flags = [1.0 if i < len(dead) and dead[i] else 0.0 for i in range(total)]
         cut_counts = list(cuts)[:total] + [0.0] * max(total - len(cuts), 0)
         calm_ends = _long_run_ends([i < measured and v < self._s.action_calm_scene for i, v in enumerate(scene)],
@@ -87,7 +91,7 @@ class ActionScorer:
         lead = min(self._s.kill_lead, window - 1)
         tail = min(self._s.kill_tail, window - 1 - lead)
         loud_sum, intense_sum, scene_sum, dead_sum, cut_sum, calm_sum, reaction_sum, said_sum, kill_sum = map(
-            _prefix_sums, (percentiles, intense, scene, dead_flags, cut_counts, calm_ends, reactions, exclamations,
+            _prefix_sums, (percentiles, intense, moving, dead_flags, cut_counts, calm_ends, reactions, exclamations,
                            killed))
         calm_run = self._s.action_max_calm  # una racha que acaba en i empezó en i - calm_run
         raw = [(start,

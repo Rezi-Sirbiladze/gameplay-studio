@@ -1,5 +1,20 @@
 # Changelog
 
+## Motor 3.28.0 / App 0.73.0 — 22 dic 2026 (Apex: disparos, caídas y portales)
+Rezi tras ver Apex 75: «confunde acción cuando entras en void», «salen los carteles de en qué
+posición quedaste pero no cuando te noquearon», «quiero que el resumen sea cuando yo estoy disparando».
+- **Disparos** (`analysis/audio.py: shots_per_second`, señal `shots`, opcional en la caché):
+  golpes secos y fuertes del juego por segundo. Los tiroteos (`planning/fights.py: shootouts`) son
+  ráfagas de ellos (`shot_second`, `shot_join`, `shot_peak`, `shot_total`).
+- En un juego con bajas, el **resumen** solo lleva tiroteos (además de Shorts, bajas y fails); nada
+  de relleno por cambio de imagen.
+- En un juego con bajas, los **Shorts de acción** puntúan los segundos disparando en vez del cambio
+  de imagen: un portal (el void) ya no cuenta como acción.
+- **Perder una partida**: el fail acaba cuando caes (se va tu HUD), no en el cartel del puesto
+  (`domain/deaths.py: fall_moments`), en el resumen y en el Short de fails.
+- Sin voz y acabando en la tabla del puesto, el resumen de un juego por partidas no lleva
+  «Despedida».
+
 ## Motor 3.27.0 / App 0.72.0 — 21 dic 2026 (Apex Legends: juegos por partidas)
 - **Tus bajas** (`planning/kills.py`, `analysis/kill_reader.py`): se leen en pantalla los avisos
   «KNOCKED DOWN Fulano» / «ELIMINATED Fulano» (vocabulario de varios juegos, en inglés y

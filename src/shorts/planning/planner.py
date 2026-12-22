@@ -76,12 +76,14 @@ class ClipPlanner:
             # La acción no repite un combate de jefe: se evita el combate entero, no solo su clip.
             avoid = clips + [Clip(ClipKind.BOSS, f.start, f.end) for f in fights]
             lit = lit_change(signals.scene, signals.brightness, self._d.dark_reference)
+            fired: List[float] = []
             if len(kills) >= self._s.kills_min:
                 dead = [d or (t < len(signals.hud) and signals.hud[t] < self._s.kill_hud_gone)
                         for t, d in enumerate(dead)]
+                fired = [1.0 if v >= self._d.shot_second else 0.0 for v in signals.shots]
             best = self._action.best(signals.loudness_db, lit, self._s.action_clips, avoid, dead,
                                      signals.cuts, signals.voice_db, exclaimed,
-                                     self._room(clips, exclaimed, kills), kills)
+                                     self._room(clips, exclaimed, kills), kills, fired)
             best = [avoid_cutting_speech(clip, signals.voice_db, self._s.speech_snap, signals.duration)
                     for clip in best]
             clips += [self._dead_time.trim_edges(clip, dead) for clip in best]

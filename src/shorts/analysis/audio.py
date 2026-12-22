@@ -67,6 +67,43 @@ def sharpness_per_second(pcm_file: Path, sample_rate: int, cutoff_hz: float = SH
     return result
 
 
+SHOT_HOP = 0.01           # s: se mira la energía en pasos de 10 ms
+SHOT_JUMP_DB = 8.0        # un golpe seco: la energía sube esto de golpe (frente a los 20 ms de antes)
+SHOT_OVER_DB = 15.0       # …y suena fuerte: tanto por encima de lo normal del vídeo
+
+
+def shots_per_second(pcm_file: Path, sample_rate: int, chunk_seconds: int = CHUNK_SECONDS) -> List[int]:
+    """Cuántos golpes secos y fuertes (disparos, impactos) suenan en cada segundo.
+
+    Un tiroteo es una ráfaga de golpes; andar, una habilidad que zumba o la música, no.
+    Se mira la energía de los agudos (la diferencia entre muestras) cada 10 ms: un golpe es
+    un salto brusco (`SHOT_JUMP_DB`) a un nivel fuerte para el propio vídeo (`SHOT_OVER_DB`
+    sobre la mediana). Apex 75 (22 dic): antes de cada baja, segundos con 5-13 golpes;
+    andando, 0-1. Un segundo en silencio da 0."""
+    hop = max(1, int(sample_rate * SHOT_HOP))
+    levels: List[np.ndarray] = []
+    chunk = chunk_seconds * sample_rate
+    with pcm_file.open("rb") as fh:
+        while True:
+            samples = np.fromfile(fh, dtype="<i2", count=chunk)
+            if len(samples) < hop:
+                break
+            frames = len(samples) // hop
+            high = np.diff(samples.astype(np.float32), prepend=0.0)[: frames * hop].reshape(frames, hop)
+            levels.append(10 * np.log10((high ** 2).mean(axis=1) + 1e-3))
+            if len(samples) < chunk:
+                break
+    if not levels:
+        return []
+    level = np.concatenate(levels)
+    before = np.minimum(np.r_[level[0], level[:-1]], np.r_[level[0], level[0], level[:-2]])
+    loud = (level - before > SHOT_JUMP_DB) & (level > float(np.median(level)) + SHOT_OVER_DB)
+    hits = loud & ~np.r_[False, loud[:-1]]          # cada golpe una vez (el salto dura 2 pasos)
+    per = int(round(1 / SHOT_HOP))
+    seconds = len(hits) // per
+    return [int(v) for v in hits[: seconds * per].reshape(seconds, per).sum(axis=1)]
+
+
 # --- varias pistas: mezcla, juego y voz ------------------------------------------------------------
 SOUND_DB = -50.0          # un segundo por encima de esto «suena»
 GAME_MIN_SOUND = 0.8      # el juego suena casi siempre (GTA 3: 96 % de los segundos)

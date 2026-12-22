@@ -575,13 +575,17 @@ FAREWELL_WORDS = ("nos vemos", "hasta la proxima", "hasta luego", "hasta otra", 
 
 
 def outro_piece(words: Sequence[Tuple[float, str]], total: int, blocked: Sequence[Range] = (),
-                dark: Sequence[bool] = ()) -> List[MontagePiece]:
+                dark: Sequence[bool] = (), by_matches: bool = False) -> List[MontagePiece]:
     """La despedida: desde el principio de la frase en la que te despides («pues gente, vamos a
     dejar aquí el episodio y nos vemos en el siguiente») hasta el final del vídeo (sin el negro
-    del final). Sin transcripción o sin despedida reconocible, los últimos 10 s."""
+    del final). Sin transcripción o sin despedida reconocible, los últimos 10 s. En un juego por
+    partidas (`by_matches`), sin transcripción y acabando sin jugar (`blocked`: Apex 75, la tabla
+    del puesto y mirar a otro), ninguna: no hay de qué despedirse y la última partida ya sale."""
     end = total
     while end > 0 and (_is(dark, end - 1) or _touches((end - 1, end), blocked)):
         end -= 1
+    if by_matches and not words and any(_touches((t, t + 1), blocked) for t in range(end, total)):
+        return []
     if end < OUTRO_MIN:
         return []
     tail = [(t, _plain(text)) for t, text in words if t >= end - OUTRO_SEARCH and t < end]

@@ -45,7 +45,7 @@ para los juegos ya probados. No se añade nunca un caso especial para un juego.
 | Lords of the Fallen (LOTF) | ? | ? | ? | sin botones | ? | ? | debería tener | Sin grabación nueva para probar |
 | GTA 3 | sin jefes | — | ✔ (el HUD desaparece) | — | subtítulos sin nombre | ? | ✔ título de misión (4/4); barrios ignorados | Probado con `gta3 9` (18 dic) |
 | The Witcher 1 | sin jefes (2 falsos quitados) | — | conversaciones sin HUD ✔ | — | ? | ? | ✔ pantallas de carga; ✔ avisos de misión → capítulos (9/9) | `witcher1 11 v2` (20 dic): ~30 % menús; peleas solo por el sonido agudo (4/4) |
-| Apex Legends | sin jefes (9 falsos quitados) | — | no tiene | — | — | — | ✔ 8 partidas con modo, mapa y puesto (las zonas son ruido) | `apex 75` (21 dic): bajas por OCR; 6 resultados → fails; una pista con audio ajeno |
+| Apex Legends | sin jefes (9 falsos quitados) | — | no tiene | — | — | — | ✔ 8 partidas con modo, mapa y puesto (las zonas son ruido) | `apex 75` (21 dic): bajas por OCR; 6 resultados → fails; una pista con audio ajeno; 22 dic: disparos por sonido (resumen y Shorts), fails cuando caes |
 
 ✔ = probado y bien · ? = por probar · — = no aplica
 

@@ -32,7 +32,7 @@ from ..config import AnalysisSettings
 from ..ffmpeg import FFmpeg, FFmpegError
 from ..gpu_decode import cuvid_args
 from ..housekeeping import ANALYSIS_PREFIX
-from .audio import SILENCE_DB, audio_roles, loudness_per_second, sharpness_per_second
+from .audio import SILENCE_DB, audio_roles, loudness_per_second, sharpness_per_second, shots_per_second
 from .frame_analyzers import (BossBarAnalyzer, BrightnessAnalyzer, FixedEdgesAnalyzer, FrameAnalyzer,
                               LetterboxAnalyzer, SceneChangeAnalyzer)
 from .black_frames import BlackFrameSignal, BlackRun, merge_runs
@@ -64,6 +64,7 @@ class _LaneResult:
     blacks: Optional[List[BlackRun]] = None   # None = no se buscaron
     by_gpu: bool = True             # False si la GPU falló y lo hizo la CPU
     sharp: List[List[float]] = field(default_factory=list)   # agudos (0-1), una lista por pista
+    shots: List[List[int]] = field(default_factory=list)     # golpes secos por segundo, una lista por pista
 
 
 def chunks(duration: int, size: int) -> List[Lane]:
@@ -173,6 +174,10 @@ class VideoAnalyzer:
                                        self._tracks, fill=0.0)
         sharp = sharp_tracks[roles.game if roles.game is not None else 0]
         sharp = (sharp + [0.0] * length)[:length]
+        shot_tracks, _ = merge_tracks([r.shots for r in results], [lane.length for lane in lanes],
+                                      self._tracks, fill=0)
+        shots = shot_tracks[roles.game if roles.game is not None else 0]
+        shots = [int(v) for v in (shots + [0] * length)[:length]]
         events = [event for result in results for event in result.cuts]
         found = [r.blacks for r in results]
         blacks = (merge_runs([run for runs in found for run in runs], 1.5 / self._s.cut_fps, length)
@@ -197,6 +202,7 @@ class VideoAnalyzer:
             voice_track=roles.voice if roles.voice is not None else -1,
             blacks=blacks,
             sharp=sharp,
+            shots=shots,
             audio_track=roles.output,
         )
 
@@ -258,9 +264,10 @@ class VideoAnalyzer:
         loudness = [loudness_per_second(pcm, s.audio_sample_rate) if pcm.exists() else [] for pcm in pcms]
         sharp = [sharpness_per_second(pcm, s.audio_sample_rate, s.sharp_cutoff_hz) if pcm.exists() else []
                  for pcm in pcms]
+        shots = [shots_per_second(pcm, s.audio_sample_rate) if pcm.exists() else [] for pcm in pcms]
         return _LaneResult(analyzers, loudness, cuts.events(workdir, lane.start) if cuts else [],
                            blacks.runs(workdir, lane.start, lane.length) if blacks and analyzers else None,
-                           sharp=sharp)
+                           sharp=sharp, shots=shots)
 
     def _advance(self) -> None:
         """Un fotograma más (de cualquier trozo): «    40 %» cada 10 % del total."""

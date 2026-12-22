@@ -105,6 +105,10 @@ class DetectionSettings:
     fight_join: int = 30                   # Une tramos de pelea separados por hasta esto (s): la misma pelea.
     fight_min_sharp: int = 15              # Una pelea tiene al menos estos segundos agudos (Witcher: andar
                                            # por la ciudad daba rachas de 6-7 s; las peleas, 30 o más).
+    shot_second: int = 2                   # Tiroteo por el sonido: segundos con al menos estos golpes secos
+    shot_join: int = 3                     # (`shots`), unidos si hay hasta estos s sin ellos,
+    shot_peak: int = 6                     # con algún segundo de ráfaga (Apex 75: antes de una baja, 5-13;
+    shot_total: int = 14                   # andando, 0-1) y estos golpes en total.
     video_hud_share: float = 0.3           # El vídeo «tiene HUD» si se ve en al menos esta parte de los segundos.
     fight_hud: float = 0.5                 # Jugando = HUD visible por encima de esto (si el vídeo tiene HUD).
     edge_window: int = 4                   # principio ni al final de un Short: se recortan si caen en

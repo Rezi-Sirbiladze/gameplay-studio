@@ -384,6 +384,16 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
 - NTE (`nte 1`, vuelto a analizar): los mismos 4 jefes con y sin las reglas nuevas (el HUD se ve en el
   97-99 % de los segundos con barra; en Apex, 34 % como mucho). Sin avisos de bajas: 1:33 y no sigue.
 
+## Motor 3.28.0 / App 0.73.0 — Apex: disparar, caer y el void (22 dic)
+- Rezi vio el resultado de 3.27: el void cuenta como acción, los fails enseñan el puesto y no
+  cuándo te tumban, y el resumen debe ser cuando disparas.
+- Disparos por el sonido: golpes secos por segundo en la pista del juego. Antes de las bajas,
+  segundos con 5-13; andando, 0-1. 38 tiroteos en `apex 75` (7,5 min); revisados 24 a ojo: casi
+  todos con mira, «Enemy shield broken» o te disparan; alguno es solo ruido de pelea cercana.
+- Shorts: el del void (43:29) se cambia por 53:18 (pelea con baja). Resumen solo con tiroteos.
+- Fails: se va tu HUD 1-3 s antes del cartel; cada fail acaba ahí.
+- La pista del juego de la caché se completó con la señal nueva (lo mismo que haría el motor).
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |
