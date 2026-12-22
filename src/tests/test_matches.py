@@ -149,7 +149,7 @@ class KillShortsTest(unittest.TestCase):
         self.assertGreater(len(clips), ScoringSettings().action_clips)     # más de 3: son fiables
         for c in clips:
             self.assertGreaterEqual(sum(c.start + 6 <= k <= c.end - 3 for k in seconds), 2, c)
-        self.assertTrue(any(c.start <= 1504 and c.end > 1508 for c in clips))
+        self.assertTrue(any(c.start <= 1500 and c.end > 1504 for c in clips))
 
     def test_single_kills_make_no_shorts(self):
         self.assertEqual(self.plan([1000, 1500, 1530, 2000, 2500]), [])
