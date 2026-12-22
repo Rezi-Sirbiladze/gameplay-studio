@@ -36,6 +36,8 @@ class FakeSteps:
 
     def generate_shorts(self): self.calls.append("shorts"); self.running = True
     def montage_running(self): return self.montage
+    made = 4
+    def shorts_made(self): return self.made
     def existing_link(self): return self.link
     def set_existing_link(self, text): self.link = text
     def upload_all(self):
@@ -109,6 +111,21 @@ class AutopilotTest(unittest.TestCase):
         self.assertEqual(self.view.states()[1], StepState.FAILED)
         self.assertTrue(self.view.outcome[0])
         self.assertIn("resumen no se pudo", self.view.outcome[1])
+
+    def test_without_shorts_the_montages_still_count(self):
+        self._choose()
+        self.steps.made = 0
+        self._create()
+        self.presenter.on_montages_finished([self.dir / "resumen.mp4"])
+        self.assertTrue(self.view.outcome[0])
+        self.assertIn("sin Shorts de jugadas", self.view.outcome[1])
+
+    def test_nothing_created_is_not_done(self):
+        self._choose()
+        self.steps.made, self.steps.montage = 0, False
+        self._create()
+        self.assertFalse(self.view.outcome[0])
+        self.assertIn("No se ha creado nada", self.view.outcome[1])
 
     def test_failed_shorts_stop_everything(self):
         self._choose()

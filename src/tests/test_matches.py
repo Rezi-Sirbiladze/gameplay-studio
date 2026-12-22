@@ -215,6 +215,15 @@ class ShootoutsTest(unittest.TestCase):
         self.assertEqual(sum(shots) - shots[3], 0)
 
 
+class KillFightPlaysTest(unittest.TestCase):
+    def test_a_kill_shows_its_whole_shootout(self):
+        from shorts_app.domain.highlights import _kill_plays
+        scores = [1.0] * 1000
+        self.assertEqual([(p.start, p.end) for p in _kill_plays(scores, [500], [], [])], [(495, 503)])
+        plays = _kill_plays(scores, [500, 800], [], [(780, 790)], [(480, 498)])
+        self.assertEqual([(p.start, p.end) for p in plays], [(482, 503), (790, 803)])
+
+
 class FiredWindowsTest(unittest.TestCase):
     def test_with_shots_a_shootout_beats_a_portal(self):
         from shorts.config import ScoringSettings

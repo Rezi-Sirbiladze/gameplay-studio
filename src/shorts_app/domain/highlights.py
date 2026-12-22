@@ -382,7 +382,8 @@ def scripted_summary(scores: Sequence[float], loudness: Sequence[float], zones: 
             if low <= fight.span[0] < high:
                 act.extend(p for p in boss_plays(scores, loudness, fight, SCRIPT_PLAY_MAX, dark)
                            if not _touches((p.start, p.end), [(q.start, q.end) for q in shorts]))
-        brawls = _kill_plays(scores, [k for k in kills if low <= k < high], [(q.start, q.end) for q in act], blocked)
+        brawls = _kill_plays(scores, [k for k in kills if low <= k < high], [(q.start, q.end) for q in act], blocked,
+                             fights)
         act.extend(brawls)
         brawls += _fight_plays(scores, [f for f in fights if low <= f[0] < high],
                               [(q.start, q.end) for q in act if q.kind != "cine"], not_plays)
@@ -416,11 +417,15 @@ FIGHT_MAX_PLAYS = 4
 KILL_BEFORE, KILL_AFTER = 5, 2   # s de cada baja en el resumen
 KILL_JOIN = 8                    # s: bajas más cerca que esto van en el mismo trozo
 KILL_PIECE_MAX = 20
+KILL_FIGHT_BEFORE = 18           # s antes de la baja en un juego de tiroteos: lo que se ve en un Short
 
 
 def _kill_plays(scores: Sequence[float], kills: Sequence[int], shown: Sequence[Range],
-                blocked: Sequence[Range]) -> List[MontagePiece]:
-    """Un trozo por baja que no sale ya; las seguidas, juntas."""
+                blocked: Sequence[Range], fights: Sequence[Range] = ()) -> List[MontagePiece]:
+    """Un trozo por baja que no sale ya; las seguidas, juntas. En un juego de tiroteos (`fights`)
+    con lo de antes como en un Short (`KILL_FIGHT_BEFORE` s, sin lo que esté en `blocked`): en
+    Apex ya no hay un Short por baja que lo enseñe (Rezi, 22 dic: el resumen con los Shorts dentro
+    le gustó)."""
     groups: List[List[int]] = []
     for kill in sorted(k for k in kills if not _touches((k, k + 1), [*shown, *blocked])):
         if groups and kill - groups[-1][-1] <= KILL_JOIN and kill - groups[-1][0] <= KILL_PIECE_MAX - KILL_BEFORE:
@@ -430,6 +435,11 @@ def _kill_plays(scores: Sequence[float], kills: Sequence[int], shown: Sequence[R
     plays = []
     for group in groups:
         start, end = max(0, group[0] - KILL_BEFORE), min(len(scores), group[-1] + 1 + KILL_AFTER)
+        if fights:
+            start = max(0, group[0] - KILL_FIGHT_BEFORE)
+            for a, b in blocked:                # sin el inventario, el mapa o un menú de antes
+                if a < group[0] and b > start:
+                    start = max(start, min(b, group[0] - KILL_BEFORE))
         for a, b in shown:                     # sin repetir lo que ya sale en un Short
             if a < end and start < b:
                 start, end = (b, end) if b <= group[0] else (start, a)

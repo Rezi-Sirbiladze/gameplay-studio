@@ -111,6 +111,10 @@ class MontagePresenter:
     def is_busy(self) -> bool:
         return self._job.is_running()
 
+    def is_working(self) -> bool:
+        """Montando, o con una tanda a medias (buscando aún los carteles para el resumen)."""
+        return self._job.is_running() or self._batch is not None
+
     def cancel(self) -> None:
         self._job.cancel()
 

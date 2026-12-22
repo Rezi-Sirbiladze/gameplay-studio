@@ -70,6 +70,7 @@ class MainPresenter:
         self._finished_listeners: List[FinishedListener] = []
         self._started_listeners: List[Callable[[Path], None]] = []
         self._analyzing = False          # el trabajo en curso solo analiza (no hace Shorts)
+        self.shorts_made = 0             # Shorts de la última generación
 
     def add_context_listener(self, listener: ContextListener) -> None:
         """Avisa cuando cambian el vídeo o la carpeta de salida (lo usa la pestaña de pines)."""
@@ -213,8 +214,11 @@ class MainPresenter:
             return
         clips = read_report(output_dir)
         self._view.show_results(clips)
-        status = f"Listo: {len(clips)} Shorts." if clips else "Listo."
-        if clips and not self._analyzing and self._source and self._source.is_file():
+        self.shorts_made = len(clips)
+        status = f"Listo: {len(clips)} Shorts." if clips else "Listo: ningún Short de jugadas."
+        # Aunque no salga ningún Short: el resumen y los Shorts de bajas y de fails se hacen igual
+        # (Apex 75, 22 dic: con 0 Shorts no se creaba nada y la app decía «Hecho»).
+        if not self._analyzing and self._source and self._source.is_file():
             notes = [listener(self._source, output_dir) for listener in self._generated_listeners]
             status = " ".join([status] + [note for note in notes if note])
         self._view.set_status(status)

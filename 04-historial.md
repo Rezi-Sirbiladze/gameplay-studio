@@ -412,6 +412,11 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   saquear tras la pelea del caballero (13 s «de pelea», 9 agudos de verdad). Se cuentan solo
   los segundos que suenan a pelea. Revisado con hojas de contacto.
 
+## App 0.75.0 — «Crear todo» con 0 Shorts (22 dic)
+- Rezi pulsó «Crear todo» con la copia sin micro de `apex 75`: 0 Shorts (bajas sueltas) y la app
+  no lanzó los montajes (solo los lanzaba si había Shorts) pero dijo «Hecho». Ahora se crean
+  siempre y el aviso dice lo que hay. Resumen 7:46 con las bajas a 21 s cada una.
+
 ## Métricas por versión
 
 | Versión | Jefes (reales/total) | Con remate | Cine (buenas/total) | Acción | Tests | Tiempo total |

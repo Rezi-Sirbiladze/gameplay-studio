@@ -363,6 +363,14 @@ class MainPresenterTest(_TempVideo):
         self.assertEqual(generated, [(self.video, out)])
         self.assertEqual(self.view.status, ("Listo: 1 Shorts. Creando montajes…", False))
         self.assertEqual(finished, [False, True])           # el análisis no cuenta
+        (out / REPORT_NAME).write_text("video;archivo;tipo;inicio;fin;duracion_s;puntuacion;tramos\n",
+                                       encoding="utf-8-sig")
+        self.runner.cancelled, self.runner.request = False, None
+        p.on_generate()
+        self.runner.cancelled = True
+        self.runner.on_finished(0)
+        self.assertEqual(len(generated), 2)                 # sin Shorts: los montajes, igual
+        self.assertEqual(p.shorts_made, 0)
 
     def test_reuses_saved_analysis_before_starting_the_engine(self):
         p = self._presenter()

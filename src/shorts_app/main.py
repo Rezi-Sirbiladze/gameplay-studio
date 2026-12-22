@@ -79,7 +79,10 @@ class _AutopilotSteps:
         self._main.on_generate()
 
     def montage_running(self) -> bool:
-        return self._montage.is_busy()
+        return self._montage.is_working()
+
+    def shorts_made(self) -> int:
+        return self._main.shorts_made
 
     def existing_link(self) -> str:
         return self._publish.existing_link()

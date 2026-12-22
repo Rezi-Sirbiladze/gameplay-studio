@@ -1,5 +1,13 @@
 # Changelog
 
+## App 0.75.0 — 22 dic 2026 («Crear todo» sin Shorts)
+- Con 0 Shorts de jugadas, los montajes (resumen, fails, bajas) ya no se saltaban en silencio:
+  se crean igual. La app decía «Hecho» sin haber creado nada (Apex 75 con 3.29: 0 Shorts).
+- «Crear todo» dice «Hecho, sin Shorts de jugadas…» si solo hay montajes, y «No se ha creado
+  nada: …» (sin tic) si tampoco hay montajes.
+- Resumen en juegos de tiroteos: cada baja sale con 18 s de antes, como en un Short (sin el
+  inventario o un menú de antes): sin Shorts de acción el resumen se quedaba en 4:49.
+
 ## Motor 3.30.1 — 22 dic 2026 (la pelea con el caballero)
 - Rezi la quería en Shorts. Un tramo con 10 s que suenan a pelea vale aunque tenga ratos
   parados (en una pelea se espera y se esquiva). Witcher 1: 5 Shorts de acción, todos peleas

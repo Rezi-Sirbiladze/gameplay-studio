@@ -30,6 +30,10 @@ NOT_A_FILE = "El botón trabaja con un vídeo: elige uno solo (una carpeta, en C
 BUSY = "Ya hay algo en marcha (Shorts, montaje o subida desde Configuración): espera a que acabe."
 FIX_IN_SETTINGS = "Arréglalo en Configuración › Publicar y vuelve a pulsar «Subir todo» (lo subido no se repite)."
 CREATED = "Hecho. Revisa los Shorts y el resumen (Abrir la carpeta) y, si te gustan, pulsa «Subir todo»."
+CREATED_NO_SHORTS = ("Hecho, sin Shorts de jugadas (ninguna daba para uno): revisa los montajes "
+                     "(Abrir la carpeta) y, si te gustan, pulsa «Subir todo».")
+NOTHING_CREATED = ("No se ha creado nada: ninguna jugada daba para un Short y no había nada que montar "
+                   "(mira Configuración › Montajes).")
 CREATED_NO_SUMMARY = ("Shorts hechos; el resumen no se pudo hacer (mira Configuración › Montajes). "
                       "Si te gustan, pulsa «Subir todo».")
 
@@ -72,6 +76,7 @@ class AutopilotSteps(Protocol):
 
     def generate_shorts(self) -> None: ...
     def montage_running(self) -> bool: ...
+    def shorts_made(self) -> int: ...                 # Shorts de la última generación
     def existing_link(self) -> str: ...
     def set_existing_link(self, text: str) -> None: ...
     def upload_all(self) -> Optional[str]: ...        # por qué no se pudo, o None si arrancó
@@ -118,19 +123,24 @@ class AutopilotPresenter:
         if not ok:
             self._fail(SHORTS, "No se terminaron los Shorts: mira el registro en Configuración.")
             return
-        self._set(SHORTS, StepState.DONE)
+        none = self._steps.shorts_made() == 0
+        self._set(SHORTS, StepState.DONE, "ninguna jugada daba para un Short" if none else "")
         if self._steps.montage_running():
             self._run(SUMMARY)
         else:
             self._set(SUMMARY, StepState.SKIPPED, "ya estaba hecho o no había nada que juntar")
-            self._end(True, CREATED)
+            self._end(not none, NOTHING_CREATED if none else CREATED)
 
     def on_montages_finished(self, made: List[Path]) -> None:
         if self._current != SUMMARY:
             return
+        none = self._steps.shorts_made() == 0
         if made:
             self._set(SUMMARY, StepState.DONE)
-            self._end(True, CREATED)
+            self._end(True, CREATED_NO_SHORTS if none else CREATED)
+        elif none:
+            self._set(SUMMARY, StepState.FAILED, "nada que montar")
+            self._end(False, NOTHING_CREATED)
         else:
             self._set(SUMMARY, StepState.FAILED, "no se pudo hacer")
             self._end(True, CREATED_NO_SUMMARY)
