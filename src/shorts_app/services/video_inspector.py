@@ -13,7 +13,7 @@ from shorts.ffmpeg import FFmpeg, FFmpegError
 from ..domain import VideoInfo
 from .contracts import VideoInspector
 
-THUMBNAIL_WIDTH = 640
+THUMBNAIL_WIDTH = 1280        # la portada de inicio la enseña en grande
 THUMBNAIL_POSITION = 0.15   # fracción del vídeo: evita logos y pantallas negras del principio
 
 Callback = Callable[[Optional[VideoInfo], str], None]
@@ -46,7 +46,7 @@ class _InspectTask(QRunnable):
         duration = self._ffmpeg.probe_duration(self._video)
         stat = self._video.stat()
         key = hashlib.sha1(f"{self._video.resolve()}|{stat.st_size}|{stat.st_mtime}".encode()).hexdigest()
-        thumb = self._thumbs_dir / f"{key[:16]}.jpg"
+        thumb = self._thumbs_dir / f"{key[:16]}_{THUMBNAIL_WIDTH}.jpg"
         if not thumb.exists():
             try:
                 self._thumbs_dir.mkdir(parents=True, exist_ok=True)

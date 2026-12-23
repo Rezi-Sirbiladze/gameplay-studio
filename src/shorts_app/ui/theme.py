@@ -1,23 +1,25 @@
 """Identidad visual de la app: colores, tipografía e iconos. Solo presentación.
 
-Dirección: «sala de montaje». Grafito azulado como el de los programas de edición (no
-compite con el vídeo), ámbar de piloto de grabación / cabezal de la línea de tiempo para
-lo que se puede pulsar y lo que marca el usuario, y verde agua para lo que propone el
-programa. Tipografía Barlow (estilo HUD de videojuego, muy legible en pantalla) y
-Barlow Semi Condensed para los títulos. Iconos Lucide (SVG, licencia ISC), nunca emojis.
+Dirección: «cartel» (Rezi, 23 dic: «algo loco, limpio», con monks.com de referencia). Fondo
+piedra claro, tinta casi negra y una letra ancha enorme; todo lo demás, quieto. Lo loco va en
+un solo sitio: la pantalla de inicio se inunda de un color según lo que está pasando (ver
+`home_look.py`). Botones principales: píldora de tinta (`widgets/pill_button.py`).
+Tipografía Archivo (y Archivo Expanded para titulares). Iconos Lucide (SVG, ISC), nunca emojis.
 
-Los colores viven aquí y en `resources/style.qss` (que usa los mismos valores); los
-widgets que pintan a mano (la línea de tiempo) los toman de `Palette`.
+Los colores, en claro y en oscuro, viven en `palette.py`; aquí se elige cuál toca (`color`) y se
+llevan a Qt (`apply_colors`).
 """
 from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSize
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
+
+from .palette import DARK, LIGHT, Tone
 
 RESOURCES = Path(__file__).parent / "resources"
 STYLE_SHEET = RESOURCES / "style.qss"
@@ -28,37 +30,66 @@ _FONTS = RESOURCES / "fonts"
 APP_ICON = RESOURCES / "app" / "gameplay-studio.ico"   # se dibuja con tools/icono_app.py
 APP_NAME = "Gameplay Studio"
 
-BODY_FAMILY = "Barlow"
-TITLE_FAMILY = "Barlow Semi Condensed"
+BODY_FAMILY = "Archivo"
+TITLE_FAMILY = "Archivo Expanded"
 
 
-class Palette:
-    BASE = "#191c24"          # fondo de la ventana
-    PANEL = "#21252f"         # zonas de trabajo
-    RAISED = "#2a2f3b"        # campos, botones secundarios
-    LINE = "#343a48"
-    TEXT = "#e8eaef"
-    MUTED = "#9ba2b1"
-    ACCENT = "#f4a62a"        # ámbar: acciones principales, pines, cabezal
-    ON_ACCENT = "#1d1406"
-    PROPOSAL = "#5cc8a8"      # verde agua: lo que propone el programa (sugerencias, «listo»)
-    WARNING = "#f07a5a"
-    # Tipo de momento de cada sugerencia (puntos de la línea de tiempo de Pines).
-    KIND_BOSS = "#ef5d6b"         # rojo: combate de jefe
-    KIND_CINEMATIC = "#b58cff"    # violeta: cinemática
-    KIND_DIALOGUE = "#5aa9ff"     # azul: conversación
-    KIND_EXPLORE = PROPOSAL       # verde agua: explorando / juego normal
+_dark = False        # el modo que se está enseñando (lo cambia `apply_colors`)
+
+
+def is_dark() -> bool:
+    return _dark
+
+
+def color(tone: Tone, alpha: int = 255) -> QColor:
+    """El color de ese tono en el modo actual. Pedirlo al pintar, no al importar: puede cambiar."""
+    result = QColor((DARK if _dark else LIGHT)[tone])
+    if alpha != 255:
+        result.setAlpha(alpha)
+    return result
 
 
 def apply_theme(app: QApplication) -> None:
-    """Carga las fuentes y la hoja de estilos. Si falta algo, Qt usa sus valores por defecto."""
+    """Carga las fuentes y pone el estilo, en claro. Si falta algo, Qt usa sus valores por defecto."""
     for font_file in sorted(_FONTS.glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(font_file))
     font = QFont(BODY_FAMILY)
     font.setPointSizeF(10.5)
     app.setFont(font)
+    app.setStyle("Fusion")           # igual en todos los Windows
+    apply_colors(app, dark=False)
+
+
+def apply_colors(app: QApplication, dark: bool) -> None:
+    """Pone toda la app en claro o en oscuro. Los iconos ya puestos los repasa `tinted.retint`."""
+    global _dark
+    _dark = dark
+    hints = app.styleHints()
+    if hasattr(hints, "setColorScheme"):     # Qt 6.8+: la barra de título de Windows va a juego
+        hints.setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)
+    app.setPalette(_qt_palette())
     if STYLE_SHEET.is_file():
         app.setStyleSheet(style_sheet())
+
+
+def _qt_palette() -> QPalette:
+    """Para lo que no cubre la hoja de estilos (calendario, diálogos): los mismos colores."""
+    palette = QPalette(color(Tone.RAISED), color(Tone.BASE))
+    for role, tone in ((QPalette.ColorRole.Base, Tone.PANEL), (QPalette.ColorRole.Text, Tone.TEXT),
+                       (QPalette.ColorRole.WindowText, Tone.TEXT), (QPalette.ColorRole.ButtonText, Tone.TEXT),
+                       (QPalette.ColorRole.PlaceholderText, Tone.MUTED),
+                       (QPalette.ColorRole.Highlight, Tone.SELECTION),
+                       (QPalette.ColorRole.HighlightedText, Tone.TEXT)):
+        palette.setColor(role, color(tone))
+    return palette
+
+
+def title_font(pixels: float) -> QFont:
+    """La letra ancha de los titulares, para los widgets que pintan a mano."""
+    font = QFont(TITLE_FAMILY)
+    font.setWeight(QFont.Weight.ExtraBold)
+    font.setPixelSize(max(int(pixels), 1))
+    return font
 
 
 def app_icon() -> QIcon:
@@ -67,18 +98,33 @@ def app_icon() -> QIcon:
 
 
 def style_sheet() -> str:
-    """La hoja de estilos con las rutas de sus iconos resueltas (url() de Qt no admite relativas
-    al archivo .qss, sino al directorio de trabajo, que cambia según cómo se abra la app)."""
-    return STYLE_SHEET.read_text(encoding="utf-8").replace(_QSS_ICONS_MARK, _QSS_ICONS.as_posix())
+    """La hoja de estilos con los colores del modo actual y las rutas de sus iconos puestos (url()
+    de Qt no admite relativas al archivo .qss, sino al directorio de trabajo, que cambia según cómo
+    se abra la app)."""
+    icons = _QSS_ICONS / ("dark" if _dark else "light")
+    text = STYLE_SHEET.read_text(encoding="utf-8").replace(_QSS_ICONS_MARK, icons.as_posix())
+    for tone, value in (DARK if _dark else LIGHT).items():
+        text = text.replace(f"@{tone.name}@", value)
+    return text
 
 
-@lru_cache(maxsize=None)
-def icon(name: str, color: str = Palette.TEXT, size: int = 18) -> QIcon:
-    """Icono Lucide `name` pintado del color pedido (los SVG usan `currentColor`)."""
+def icon(name: str, tone: Tone = Tone.TEXT, size: int = 18) -> QIcon:
+    """Icono Lucide `name` del tono pedido, con el color de ahora. Para uno que se queda puesto en
+    un widget, `tinted.set_icon`: sigue al modo claro u oscuro."""
+    return _drawn_icon(name, color(tone).name(), size)
+
+
+def icon_pixmap(name: str, ink: QColor, size: int = 16) -> QPixmap:
+    """Para pintarlo a mano (con `ink` a medio camino de dos colores, por ejemplo)."""
+    return _drawn_icon(name, ink.name(), size).pixmap(QSize(size, size))
+
+
+@lru_cache(maxsize=512)
+def _drawn_icon(name: str, ink: str, size: int) -> QIcon:
     path = _ICONS / f"{name}.svg"
     if not path.is_file():
         return QIcon()
-    svg = path.read_text(encoding="utf-8").replace("currentColor", color)
+    svg = path.read_text(encoding="utf-8").replace("currentColor", ink)      # así vienen los Lucide
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     result = QIcon()
     for scale in (1, 2):   # nítido también en pantallas con escalado
@@ -90,8 +136,3 @@ def icon(name: str, color: str = Palette.TEXT, size: int = 18) -> QIcon:
         pixmap.setDevicePixelRatio(scale)
         result.addPixmap(pixmap)
     return result
-
-
-def icon_pixmap(name: str, color: str = Palette.TEXT, size: int = 16) -> QPixmap:
-    """Para poner un icono dentro de un QLabel."""
-    return icon(name, color, size).pixmap(QSize(size, size))

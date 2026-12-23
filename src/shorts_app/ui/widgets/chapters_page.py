@@ -54,7 +54,8 @@ class ChaptersPage(QWidget):
                                                "que sale al entrar en un sitio nuevo)")
         self._names_message = muted_label("")
         self._names_message.setWordWrap(True)
-        self._copy = icon_button("Copiar para YouTube", "clipboard-copy", primary=True)
+        self._copy = icon_button("Copiar", "clipboard-copy", primary=True,
+                                 tooltip="Copia el texto para pegarlo en la descripción de YouTube")
         self._text = QPlainTextEdit()
         self._text.setReadOnly(True)
         self._problems = StatusLine()
@@ -157,7 +158,7 @@ class ChaptersPage(QWidget):
         text_card = QWidget()
         as_card(text_card)
         copy_row = QHBoxLayout()
-        copy_row.addWidget(section_label("Texto para la descripción"))
+        copy_row.addWidget(section_label("Descripción"))
         copy_row.addStretch()
         copy_row.addWidget(self._copy)
         text_layout = QVBoxLayout(text_card)

@@ -22,7 +22,7 @@ from ..domain.matches import is_match_video
 from ..domain.speakers import SPEAKER_KINDS
 from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
                                  ShortCandidate, UploadItem, UploadKind, build_plan, earliest_day, first_free_day,
-                                 format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, next_long_title, ordered_shorts, parse_video_id, plan_problems,
+                                 format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, borrowed_title, game_of, next_long_title, ordered_shorts, parse_video_id, plan_problems,
                                  propose_short_titles, repeated_moments, short_boss, youtube_url)
 from ..services.contracts import (BackgroundTasks, LongThumbnailMaker, SummaryThumbnailMaker, PreferencesStore, PublishDraftStore, PublishError, ShortsRunner, SystemShell,
                                   EnemyReader, NameReader, SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
@@ -42,7 +42,8 @@ NEED_CREDENTIALS = ("Falta el archivo de credenciales de Google Cloud. Sigue la 
                     "elígelo con «Elegir archivo…».")
 
 PREFS_SECTION = "publicar"
-LAST_TITLE = "ultimo_titulo"
+LAST_TITLE = "ultimo_titulo"            # hasta la 0.79: uno para todos los juegos
+TITLES_BY_GAME = "titulos_por_juego"
 SHORTS_PER_DAY = "shorts_al_dia"
 SUMMARY_KIND = "resumen"        # el montaje que lleva la miniatura de la serie con «RESUMEN #N»
 
@@ -144,8 +145,8 @@ class PublishPresenter:
         if video != self._video:
             self._save_draft()
             self._draft = self._drafts.load(video) if video else PublishDraft()
-            if video and not self._draft.long_title:
-                self._draft = replace(self._draft, long_title=next_long_title(self._last_title(), video.stem))
+            if video and self._needs_title(video.stem):
+                self._draft = replace(self._draft, long_title=next_long_title(self._last_title(video.stem), video.stem))
             self._existing, self._existing_status, self._existing_busy = None, "", False
             self._video, self._output = video, output_dir
             self._fetch_existing()
@@ -595,13 +596,30 @@ class PublishPresenter:
     def _montage(self, key: str) -> Optional[MontageCandidate]:
         return next((m for m in self._montages if m.file.name == key), None)
 
-    def _last_title(self) -> str:
+    def _needs_title(self, video_stem: str) -> bool:
+        title = self._draft.long_title
+        return not title or borrowed_title(title, self._shared_title(), video_stem)
+
+    def _last_title(self, video_stem: str) -> str:
+        """El último título usado con ese juego (cada juego sigue su propia serie)."""
+        saved = self._titles_by_game().get(game_of(video_stem))
+        if saved:
+            return str(saved)
+        shared = self._shared_title()
+        return shared if game_of(shared) == game_of(video_stem) else ""
+
+    def _titles_by_game(self) -> Dict[str, str]:
+        saved = self._prefs.load_section(PREFS_SECTION).get(TITLES_BY_GAME) if self._prefs else None
+        return saved if isinstance(saved, dict) else {}
+
+    def _shared_title(self) -> str:
         return str(self._prefs.load_section(PREFS_SECTION).get(LAST_TITLE, "")) if self._prefs else ""
 
     def _remember_title(self, title: str) -> None:
-        """El título que el usuario escribe o con el que sube: de ahí sale el del próximo vídeo."""
-        if title.strip():
-            self._save_pref(LAST_TITLE, title.strip())
+        """El título que el usuario escribe o con el que sube: de ahí sale el del próximo vídeo del
+        mismo juego."""
+        if title.strip() and self._video:
+            self._save_pref(TITLES_BY_GAME, {**self._titles_by_game(), game_of(self._video.stem): title.strip()})
 
     def _saved_per_day(self, default: int) -> int:
         """Lo elegido la última vez; si nunca se eligió, el del calendario que se le dio."""

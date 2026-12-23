@@ -15,7 +15,8 @@ from shorts.config import CLIP_KINDS
 from shorts.rendering import ENCODER_CHOICES
 
 from ...presenters import FormValues
-from ..theme import Palette, icon
+from ..theme import Tone
+from ..tinted import set_icon
 from .common import SectionHeader, as_card, as_tooltip, label_with_help
 
 _KIND_LABELS = {"jefe": "Jefes", "cine": "Cinemáticas", "dialogo": "Conversaciones", "accion": "Acción"}
@@ -47,7 +48,7 @@ class OptionsForm(QWidget):
             box = QCheckBox(_KIND_LABELS.get(kind, kind))
             box.setToolTip(as_tooltip(_KIND_HELP.get(kind, "")))
             if kind in _KIND_ICONS:
-                box.setIcon(icon(_KIND_ICONS[kind], Palette.MUTED))
+                set_icon(box, _KIND_ICONS[kind], Tone.MUTED)
                 box.setIconSize(QSize(16, 16))
             self._kinds[kind] = box
             kinds_grid.addWidget(box, index // 2, index % 2)
@@ -142,6 +143,7 @@ class OptionsForm(QWidget):
         self._scene_mode.setCurrentIndex(max(self._scene_mode.findData(v.scene_mode), 0))
         self._subtitles.setChecked(v.subtitles)
         self._reaction_words.setText(v.reaction_words)
+        self._reaction_words.setCursorPosition(0)      # que se lea desde el principio
         self._zoom.setValue(v.zoom)
         self._duration.setValue(v.clip_duration)
         self._actions.setValue(v.action_clips)
@@ -164,7 +166,7 @@ class OptionsForm(QWidget):
         toggle.setText("Avanzado")
         toggle.setCheckable(True)
         toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toggle.setIcon(icon("chevron-right", Palette.MUTED))
+        set_icon(toggle, "chevron-right", Tone.MUTED)
         body = QWidget()
         body.setObjectName("plain")
         form = QFormLayout(body)
@@ -190,7 +192,7 @@ class OptionsForm(QWidget):
 
         def flip(open_: bool) -> None:
             body.setVisible(open_)
-            toggle.setIcon(icon("chevron-down" if open_ else "chevron-right", Palette.MUTED))
+            set_icon(toggle, "chevron-down" if open_ else "chevron-right", Tone.MUTED)
 
         toggle.toggled.connect(flip)
         box = QWidget()

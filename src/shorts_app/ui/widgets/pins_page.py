@@ -6,45 +6,50 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFormLayout, QHBoxLayout, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
 from ...domain import SEARCH_SECONDS, GeneratedClip, IntensityProfile, PinOptions, Progress, Suggestion, format_hms
 from .progress_panel import ProgressPanel
 from .results_table import ResultsTable
-from .pin_timeline import PEAK, VOLUME
 from .video_player import VideoPlayer
-from ..theme import Palette, icon
+from ..theme import Tone, color
+from ..tinted import set_item_icon
 from .common import SectionHeader, as_card, as_tooltip, help_icon, icon_button, icon_label, muted_label
 
 LOG_HEIGHT = 90
 
 
-def _mark(color: QColor, glyph: str) -> str:
-    return f'<span style="color:{color.name()}; font-size:12pt">{glyph}</span>'
-
-
-# Color y nombre de cada tipo de tramo (lo da el análisis, como en Capítulos).
+# Tono y nombre de cada tipo de tramo (lo da el análisis, como en Capítulos).
 _KIND_LOOK = {
-    "jefe": (QColor(Palette.KIND_BOSS), "combate de jefe"),
-    "cine": (QColor(Palette.KIND_CINEMATIC), "cinemática"),
-    "dialogo": (QColor(Palette.KIND_DIALOGUE), "conversación"),
-    "explorar": (QColor(Palette.KIND_EXPLORE), "explorando"),
+    "jefe": (Tone.KIND_BOSS, "combate de jefe"),
+    "cine": (Tone.KIND_CINEMATIC, "cinemática"),
+    "dialogo": (Tone.KIND_DIALOGUE, "conversación"),
+    "explorar": (Tone.KIND_EXPLORE, "explorando"),
 }
 
-# Qué es cada cosa de encima y debajo de la barra (mismos colores que pinta PinTimeline).
-_KINDS_HELP = "<br>".join(f"&nbsp;&nbsp;{_mark(color, '&#9679;')} {name.capitalize()}"
-                         for color, name in _KIND_LOOK.values())
-_LEGEND = (f"{_mark(VOLUME, '&#9646;')} Las barras grises son lo fuerte que suena el vídeo en cada momento.<br>"
-           f"{_mark(PEAK, '&#9646;')} La parte blanca es un golpe de sonido (un grito, una explosión): suena "
-           "mucho más que justo antes y después, y ahí suele pasar algo.<br><br>"
-           "La franja de color bajo la barra dice qué pasa en cada tramo:<br>"
-           f"{_KINDS_HELP}<br><br>"
-           "N / B saltan a los golpes de sonido más fuertes (lo blanco más alto).<br><br>"
-           "Las calaveras son muertes contra un jefe (la pantalla se va a negro y el "
-           "combate vuelve a empezar). El menú de pausa no cuenta.<br><br>"
-           "Pasa el ratón por la barra para ver el minuto y qué se oye.")
+
+def _mark(tone: Tone, glyph: str) -> str:
+    return f'<span style="color:{color(tone).name()}; font-size:12pt">{glyph}</span>'
+
+
+def _legend() -> str:
+    """Qué es cada cosa de encima y debajo de la barra, con los colores que usa ahora PinTimeline."""
+    kinds = "<br>".join(f"&nbsp;&nbsp;{_mark(tone, '&#9679;')} {name.capitalize()}"
+                        for tone, name in _KIND_LOOK.values())
+    return as_tooltip(
+        f"{_mark(Tone.VOLUME, '&#9646;')} Las barras grises son lo fuerte que suena el vídeo en cada momento.<br>"
+        f"{_mark(Tone.TEXT, '&#9646;')} Lo que destaca encima es un golpe de sonido (un grito, una explosión): "
+        "suena mucho más que justo antes y después, y ahí suele pasar algo.<br><br>"
+        "La franja de color bajo la barra dice qué pasa en cada tramo:<br>"
+        f"{kinds}<br><br>"
+        "N / B saltan a los golpes de sonido más fuertes.<br><br>"
+        "Las calaveras son muertes contra un jefe (la pantalla se va a negro y el "
+        "combate vuelve a empezar). El menú de pausa no cuenta.<br><br>"
+        "Pasa el ratón por la barra para ver el minuto y qué se oye.")
+
+
 _SHORTCUTS = ("Espacio: reproducir / pausa\nP: poner un pin\nN / B: golpe de sonido fuerte siguiente / anterior\n"
               "← / →: 5 s\nMayús + ← / →: 1 s\n, / .: 1 fotograma atrás / adelante\n"
               "[ / ]: más lento / más rápido\nC: copiar el momento (para los capítulos)\nF o doble clic en el vídeo: pantalla completa (Esc para salir)")
@@ -88,7 +93,7 @@ class PinsPage(QWidget):
         self._player.next_suggestion_requested.connect(self.next_suggestion_requested)
         self._player.previous_suggestion_requested.connect(self.previous_suggestion_requested)
         self._suggestions = muted_label("")
-        self._legend = help_icon(_LEGEND)
+        self._legend = help_icon(_legend())
         self._legend.setVisible(False)
         self._prev_suggestion = icon_button("Anterior", "chevron-left", tooltip="Golpe de sonido fuerte anterior (B)")
         self._next_suggestion = icon_button("Siguiente", "chevron-right", tooltip="Golpe de sonido fuerte siguiente (N)")
@@ -121,6 +126,10 @@ class PinsPage(QWidget):
         """La lista de clips de pines (la ventana conecta su «Editar inicio y fin»)."""
         return self._results
 
+    def refresh_colors(self) -> None:
+        """Al cambiar de claro a oscuro: la leyenda lleva los colores escritos dentro."""
+        self._legend.setToolTip(_legend())
+
     # --- PinsView ------------------------------------------------------------------------
     def load_video(self, path: Optional[Path]) -> None:
         self._player.load(path)
@@ -140,7 +149,9 @@ class PinsPage(QWidget):
     def show_pins(self, pins: List[float], windows: List[Tuple[int, int]]) -> None:
         self._pins.clear()
         for pin in pins:
-            self._pins.addItem(QListWidgetItem(icon("map-pin", Palette.ACCENT), format_hms(pin, tenths=True)))
+            item = QListWidgetItem(format_hms(pin, tenths=True))
+            set_item_icon(item, "map-pin", Tone.ACCENT)
+            self._pins.addItem(item)
         self._player.set_pins(pins, windows)
         self._pins_title.setText(f"Pines ({len(pins)})")
 
@@ -249,7 +260,8 @@ class PinsPage(QWidget):
         results_card = QWidget()
         as_card(results_card)
         results_layout = QVBoxLayout(results_card)
-        results_layout.setContentsMargins(0, 0, 0, 0)
+        self._progress.setContentsMargins(0, 0, 0, 0)            # ya va dentro de una tarjeta
+        self._progress.layout().setContentsMargins(0, 0, 0, 0)
         results_layout.addWidget(self._progress)
         results_layout.addWidget(self._results, stretch=1)
 
@@ -261,7 +273,7 @@ class PinsPage(QWidget):
         root = QSplitter(Qt.Orientation.Vertical)
         root.addWidget(player_card)
         root.addWidget(bottom)
-        root.setSizes([430, 330])
+        root.setSizes([400, 370])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(root)

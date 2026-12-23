@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
+from PySide6.QtCore import QLibraryInfo, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
@@ -18,7 +19,7 @@ from .domain import Progress
 from .domain.publishing import DEFAULT_HOUR, DEFAULT_SHORTS_PER_DAY, DEFAULT_TIMEZONE, Schedule
 from .presenters.autopilot_presenter import AutopilotPresenter
 from .presenters import (ChaptersPresenter, CloseGuard, MainPresenter, MontagePresenter, PinsPresenter, PublishPresenter,
-                         ShortEditorPresenter)
+                         ShortEditorPresenter, ThemePresenter)
 from .services.analysis_reuse import CacheAnalysisLocator, CacheAnalysisReuser
 from .services.chapter_detector import SignalsChapterDetector
 from .services.background import QtBackgroundTasks
@@ -118,6 +119,7 @@ class App:
     publish: PublishPresenter
     montage: MontagePresenter
     editor: ShortEditorPresenter
+    theme: ThemePresenter      # quien no se guarde aquí se pierde, y sus botones dejan de responder
 
 
 def build_app(data_dir: Path) -> App:
@@ -130,6 +132,8 @@ def build_app(data_dir: Path) -> App:
         return _ProgressTee(view, home.show_progress, lambda: autopilot_running[0]())
 
     preferences = JsonPreferencesStore(data_dir / "preferencias.json")
+    theme = ThemePresenter(window, preferences)
+    window.theme_toggle_requested.connect(theme.toggle)
     shell = DesktopShell()
     main = MainPresenter(
         view=tee(window),
@@ -228,6 +232,7 @@ def build_app(data_dir: Path) -> App:
     chapters.add_change_listener(publish.refresh)   # nombres de jefe nuevos → títulos de los Shorts
     chapters.add_change_listener(montage.on_chapters_changed)   # y nombres en la lista e índice del montaje
     window.set_close_guard(CloseGuard(window.confirm, [main, pins, publish, montage, editor]).can_close)
+    theme.start()          # antes de enseñar la ventana: que no se vea el cambio
     pins.start()
     chapters.start()
     publish.start()
@@ -235,7 +240,7 @@ def build_app(data_dir: Path) -> App:
     main.start()
     autopilot.start()
     publish.on_shown()   # inicio enseña el plan de subida: Publicar lee nombres y hace miniaturas ya
-    return App(window, autopilot, main, pins, chapters, publish, montage, editor)
+    return App(window, autopilot, main, pins, chapters, publish, montage, editor, theme)
 
 
 def _youtube_account(directory: Path) -> YouTubeAccount:
@@ -257,11 +262,19 @@ def main() -> int:
     _own_taskbar_entry()
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName(APP_NAME)
+    _speak_spanish(qt_app)
     qt_app.setWindowIcon(app_icon())    # ventana, barra de tareas y Alt+Tab
     apply_theme(qt_app)
     app = build_app(app_data_dir())
-    app.window.showMaximized()   # pines, vídeo y capítulos comparten pantalla
+    app.window.open()
     return qt_app.exec()
+
+
+def _speak_spanish(app: QApplication) -> None:
+    """Los textos que pone Qt (Sí / No, Cancelar…), en el idioma de la app."""
+    translator = QTranslator(app)
+    if translator.load("qtbase_es", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(translator)
 
 
 def _own_taskbar_entry() -> None:

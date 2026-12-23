@@ -1,7 +1,7 @@
 """Línea de tiempo dibujada a mano: volumen y picos del análisis, barra, posición, pines,
 tramo de cada clip y sugerencias.
 
-Encima de la barra, una columna por píxel: gris = volumen; blanco = golpe de sonido (suena
+Encima de la barra, una columna por píxel: gris = volumen; tinta = golpe de sonido (suena
 mucho más que lo de alrededor). Debajo, una franja de color por tramo (explorar, jefe, cinemática,
 conversación) y calaveras donde se murió contra un jefe. N / B saltan entre los golpes fuertes. Clic o arrastre = saltar a ese momento. Solo pinta y emite `seek_requested`.
 """
@@ -10,22 +10,13 @@ from __future__ import annotations
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPolygonF
+from PySide6.QtGui import QMouseEvent, QPainter, QPaintEvent, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ...domain import bucket_max, format_hms
-from ..theme import Palette, icon_pixmap
+from ..theme import Tone, color, icon_pixmap
 
-TRACK = QColor(Palette.RAISED)
-PLAYED = QColor(Palette.MUTED)          # lo ya visto, discreto: el ámbar es para el cabezal y los pines
-PIN = QColor(Palette.ACCENT)
-HANDLE = QColor(Palette.ACCENT)
-WINDOW = QColor(Palette.ACCENT)
-WINDOW.setAlpha(70)                     # tramo que entrará en el clip de cada pin
-VOLUME = QColor("#3d4454")
-DEATH = QColor(Palette.TEXT)            # muerte contra un jefe: calavera bajo la franja
 DEATH_ICON = 14
-PEAK = QColor(Palette.TEXT)             # golpe de sonido: blanco, como el pico de un medidor de audio
 MARGIN = 8
 WAVE_HEIGHT = 44                        # alto de la zona de volumen y picos
 COLUMN = 2                              # px por columna (1 px de barra + 1 de hueco)
@@ -44,9 +35,9 @@ class PinTimeline(QWidget):
         self._position = 0.0
         self._pins: List[float] = []
         self._windows: List[Tuple[int, int]] = []
-        self._suggestions: List[Tuple[int, QColor, str]] = []   # segundo, color, qué es
+        self._suggestions: List[Tuple[int, Tone, str]] = []   # segundo, tono, qué es
         self._deaths: List[int] = []
-        self._segments: List[Tuple[int, int, QColor, str]] = []   # inicio, fin, color, qué es
+        self._segments: List[Tuple[int, int, Tone, str]] = []   # inicio, fin, tono, qué es
         self._volume: Sequence[float] = ()
         self._peaks: Sequence[float] = ()
         self._columns: Tuple[int, List[float], List[float]] = (0, [], [])   # caché por ancho
@@ -64,12 +55,12 @@ class PinTimeline(QWidget):
         self._windows = list(windows)
         self.update()
 
-    def set_suggestions(self, suggestions: List[Tuple[int, QColor, str]]) -> None:
-        """Puntos bajo la barra: (segundo, color, nombre del tipo para el tooltip)."""
+    def set_suggestions(self, suggestions: List[Tuple[int, Tone, str]]) -> None:
+        """Puntos bajo la barra: (segundo, tono, nombre del tipo para el tooltip)."""
         self._suggestions = list(suggestions)
         self.update()
 
-    def set_segments(self, segments: Sequence[Tuple[int, int, QColor, str]]) -> None:
+    def set_segments(self, segments: Sequence[Tuple[int, int, Tone, str]]) -> None:
         self._segments = list(segments)
         self.update()
 
@@ -93,22 +84,22 @@ class PinTimeline(QWidget):
         if self._volume:
             self._paint_intensity(painter, QRectF(track.left(), track.top() - 8 - WAVE_HEIGHT,
                                                   track.width(), WAVE_HEIGHT))
-        painter.setBrush(TRACK)
+        painter.setBrush(color(Tone.RAISED))
         painter.drawRoundedRect(track, 3, 3)
         if self._duration <= 0:
             return
         played = QRectF(track.left(), track.top(), track.width() * self._ratio(self._position), track.height())
-        painter.setBrush(PLAYED)
+        painter.setBrush(color(Tone.MUTED))      # discreto: el magenta es para el cabezal y los pines
         painter.drawRoundedRect(played, 3, 3)
 
         # Franja de tramos (jefe, cinemática, conversación) justo bajo la barra.
-        for start, end, color, _name in self._segments:
+        for start, end, tone, _name in self._segments:
             left = track.left() + track.width() * self._ratio(start)
             right = track.left() + track.width() * self._ratio(end)
-            painter.setBrush(color)
+            painter.setBrush(color(tone))
             painter.drawRect(QRectF(left, track.bottom() + 2, max(right - left, 1.5), 6))
 
-        painter.setBrush(WINDOW)
+        painter.setBrush(color(Tone.ACCENT, 70))      # tramo que entrará en el clip de cada pin
         for start, end in self._windows:
             left = track.left() + track.width() * self._ratio(start)
             right = track.left() + track.width() * self._ratio(end)
@@ -116,27 +107,28 @@ class PinTimeline(QWidget):
 
 
         # Muertes: una calavera bajo la franja, con una muesca fina que la une a su segundo.
-        skull = icon_pixmap("skull", Palette.TEXT, DEATH_ICON)
+        skull = icon_pixmap("skull", color(Tone.TEXT), DEATH_ICON)
         for second in self._deaths:
             x = track.left() + track.width() * self._ratio(second)
-            painter.setBrush(QColor(Palette.TEXT))
+            painter.setBrush(color(Tone.TEXT))
             painter.drawRect(QRectF(x - 0.5, track.bottom() + 8, 1, 3))
             painter.drawPixmap(QPointF(x - DEATH_ICON / 2, track.bottom() + 11), skull)
 
-        painter.setBrush(PIN)
+        painter.setBrush(color(Tone.ACCENT))
         for pin in self._pins:
             x = track.left() + track.width() * self._ratio(pin)
             painter.drawPolygon(QPolygonF([QPointF(x - 5, 2), QPointF(x + 5, 2), QPointF(x, 12)]))
             painter.drawRect(QRectF(x - 0.75, 12, 1.5, track.top() - 12))
 
         # Cabezal: línea fina sobre la zona de volumen y círculo en la barra.
-        painter.setBrush(HANDLE)
+        painter.setBrush(color(Tone.ACCENT))
         if self._volume:
             painter.drawRect(QRectF(played.right() - 0.75, track.top() - 8 - WAVE_HEIGHT, 1.5, WAVE_HEIGHT + 8))
         painter.drawEllipse(QPointF(played.right(), track.center().y()), 7, 7)
 
     def _paint_intensity(self, painter: QPainter, area: QRectF) -> None:
-        """Columnas de abajo arriba: el volumen en gris y, encima, la parte que es pico en verde."""
+        """Columnas de abajo arriba: el volumen en gris y, encima, la parte que es pico en tinta."""
+        quiet, loud = color(Tone.VOLUME), color(Tone.TEXT)
         volume, peaks = self._columns_for(int(area.width()) // COLUMN)
         if not volume:
             return
@@ -148,10 +140,10 @@ class PinTimeline(QWidget):
         for i, (vol, peak) in enumerate(zip(volume, peaks)):
             x = area.left() + i * step
             height = max(vol * area.height(), 1.0)
-            painter.setBrush(VOLUME)
+            painter.setBrush(quiet)
             painter.drawRect(QRectF(x, area.bottom() - height, max(step - 1, 1), height))
             if peak > 0:
-                painter.setBrush(PEAK)
+                painter.setBrush(loud)
                 peak_height = max(peak * area.height(), 2.0)
                 painter.drawRect(QRectF(x, area.bottom() - peak_height, max(step - 1, 1), peak_height))
         painter.restore()

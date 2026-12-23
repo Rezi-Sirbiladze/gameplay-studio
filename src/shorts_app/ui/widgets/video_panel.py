@@ -11,7 +11,8 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWi
 from shorts.config import VIDEO_EXTENSIONS
 
 from ...domain import VideoInfo, format_hms, format_size
-from ..theme import Palette, icon_pixmap
+from ..theme import Tone
+from ..tinted import set_icon
 from .common import as_card, icon_button, muted_label, step_header
 
 _FILTER = "Vídeos ({})".format(" ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS))
@@ -67,7 +68,7 @@ class VideoPanel(QWidget):
         self._browse_dir = str(path) if path else ""
 
     def show_source(self, path: Path, is_folder: bool, detail: str) -> None:
-        self._kind_icon.setPixmap(icon_pixmap("folder" if is_folder else "film", Palette.ACCENT, 18))
+        set_icon(self._kind_icon, "folder" if is_folder else "film", Tone.ACCENT, 18)
         self._kind_icon.setVisible(True)
         self._name.setText(path.name)
         self._name.setToolTip(str(path))

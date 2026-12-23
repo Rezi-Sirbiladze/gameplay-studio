@@ -203,5 +203,5 @@ Tests (desde `src`): `py -m unittest discover -s tests -t .`
 
 ## Licencia
 
-[MIT](LICENSE). Las fuentes Barlow van con su licencia OFL y los iconos de Lucide con la suya
+[MIT](LICENSE). Las fuentes Archivo y Barlow van con su licencia OFL y los iconos de Lucide con la suya
 (junto a cada carpeta de recursos).

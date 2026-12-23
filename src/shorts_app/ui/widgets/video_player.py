@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QEvent, Qt, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QColor, QGuiApplication, QKeyEvent
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QKeyEvent
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QToolTip, QVBoxLayout, QWidget
@@ -19,7 +19,9 @@ from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QToolTip, QVBo
 from ...domain import format_hms
 from ...domain.chapters import format_timestamp
 from .pin_timeline import PinTimeline
-from .common import icon_button, muted_label, set_button_icon
+from ..theme import Tone
+from ..tinted import set_icon
+from .common import icon_button, muted_label
 
 STEP = 5.0
 FINE_STEP = 1.0
@@ -136,7 +138,7 @@ class VideoPlayer(QWidget):
             box.setContentsMargins(12, 12, 12, 12)
             box.addWidget(self)
             window.showFullScreen()
-            set_button_icon(self._full, "minimize")
+            set_icon(self._full, "minimize")
             self._full.setToolTip("Salir de pantalla completa (Esc, F o doble clic)")
         else:
             layout, index, stretch = self._home
@@ -144,7 +146,7 @@ class VideoPlayer(QWidget):
             layout.insertWidget(index, self, stretch)   # primero devolverlo: cerrar la ventana no lo borra
             window.close()
             window.deleteLater()
-            set_button_icon(self._full, "maximize")
+            set_icon(self._full, "maximize")
             self._full.setToolTip("Pantalla completa (F o doble clic en el vídeo)")
         self.setFocus()
 
@@ -169,10 +171,10 @@ class VideoPlayer(QWidget):
     def set_pins(self, pins: List[float], windows: List[Tuple[int, int]]) -> None:
         self._timeline.set_pins(pins, windows)
 
-    def set_suggestions(self, suggestions: List[Tuple[int, QColor, str]]) -> None:
+    def set_suggestions(self, suggestions: List[Tuple[int, Tone, str]]) -> None:
         self._timeline.set_suggestions(suggestions)
 
-    def set_segments(self, segments: Sequence[Tuple[int, int, QColor, str]]) -> None:
+    def set_segments(self, segments: Sequence[Tuple[int, int, Tone, str]]) -> None:
         self._timeline.set_segments(segments)
 
     def copy_time(self) -> None:
@@ -244,7 +246,7 @@ class VideoPlayer(QWidget):
             self._fps = DEFAULT_FPS
 
     def _on_state(self, state: QMediaPlayer.PlaybackState) -> None:
-        set_button_icon(self._play, "pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play")
+        set_icon(self._play, "pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play")
 
     def _on_error(self, _error, message: str) -> None:
         self._time.setText(f"No se puede reproducir: {message}")

@@ -10,15 +10,16 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QValidator
+from PySide6.QtGui import QCloseEvent, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QValidator
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from ...domain import Progress, format_hms
-from ..theme import Palette
-from .common import StatusLine, icon_button, muted_label, set_button_icon
+from ..theme import Tone, color
+from ..tinted import set_icon
+from .common import StatusLine, icon_button, muted_label
 from .progress_panel import ProgressPanel
 
 CONTEXT = 30          # s de vídeo que se enseñan antes y después del Short en la barra
@@ -75,8 +76,7 @@ class ShortEditorDialog(QDialog):
 
         self._player.positionChanged.connect(self._on_position)
         self._player.playbackStateChanged.connect(
-            lambda state: set_button_icon(self._play, "pause" if state == QMediaPlayer.PlaybackState.PlayingState
-                                          else "play"))
+            lambda state: set_icon(self._play, "pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play"))
         self._bar.seek_requested.connect(self._seek)
         self._play.clicked.connect(self._toggle_play)
         self._from_start.clicked.connect(lambda: self._play_from(self._start.value()))
@@ -275,7 +275,7 @@ class _TimeSpin(QSpinBox):
 
 
 class _RangeBar(QWidget):
-    """Barra con un trozo del vídeo: el tramo del Short en ámbar y el cabezal. Clic = saltar."""
+    """Barra con un trozo del vídeo: el tramo del Short en magenta y el cabezal. Clic = saltar."""
 
     seek_requested = Signal(float)
 
@@ -311,17 +311,15 @@ class _RangeBar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         track = QRectF(8, 16, self.width() - 16, self.height() - 22)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(Palette.RAISED))
+        painter.setBrush(color(Tone.RAISED))
         painter.drawRoundedRect(track, 4, 4)
-        selected = QColor(Palette.ACCENT)
-        selected.setAlpha(150)
         x0, x1 = self._x(self._start, track), self._x(self._end, track)
-        painter.setBrush(selected)
+        painter.setBrush(color(Tone.ACCENT, 150))
         painter.drawRect(QRectF(x0, track.top(), max(x1 - x0, 1), track.height()))
-        painter.setBrush(QColor(Palette.TEXT))
+        painter.setBrush(color(Tone.TEXT))
         x = self._x(self._position, track)
         painter.drawRect(QRectF(x - 1, 12, 2, self.height() - 14))
-        painter.setPen(QColor(Palette.MUTED))
+        painter.setPen(color(Tone.MUTED))
         painter.drawText(QRectF(8, 0, 120, 14), Qt.AlignmentFlag.AlignLeft, format_hms(self._low))
         painter.drawText(QRectF(self.width() - 128, 0, 120, 14), Qt.AlignmentFlag.AlignRight, format_hms(self._high))
 

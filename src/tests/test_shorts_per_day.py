@@ -145,7 +145,7 @@ class PresenterTest(unittest.TestCase):
                          ["mar 22 dic, 11:00", "mar 22 dic, 14:00", "mar 22 dic, 17:00", "mar 22 dic, 20:00"])
         presenter.on_per_day_changed(2)
         self.assertEqual(prefs.data[PREFS_SECTION][SHORTS_PER_DAY], 2)
-        self.assertEqual(prefs.data[PREFS_SECTION]["ultimo_titulo"], "NTE #2")   # no pisa lo demás
+        self.assertEqual(prefs.data[PREFS_SECTION]["titulos_por_juego"], {"nte": "NTE #2"})   # no pisa lo demás
         self.assertEqual([r.when for r in view.rows][1:],
                          ["mar 22 dic, 17:00", "mar 22 dic, 20:00", "mié 23 dic, 17:00", "mié 23 dic, 20:00"])
         again = _FakeView()

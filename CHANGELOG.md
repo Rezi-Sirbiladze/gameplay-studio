@@ -1,5 +1,58 @@
 # Changelog
 
+## App 0.80.2 — 23 dic 2026 (repaso)
+- Pedido por Rezi: repaso de lo hecho hoy (0.78.0 a 0.80.1). Arreglado:
+  - En ventanas bajas los botones grandes se aplastaban a la mitad; ahora la página hace scroll.
+  - En ventanas bajas el texto de la zona de soltar se montaba sobre el círculo.
+  - Un nombre de archivo largo se cortaba a media letra: ahora acaba en «…» y sale entero al pasar el ratón.
+  - Calendario de «Primer día»: flechas y fines de semana no se leían en oscuro, y podía salir en inglés.
+  - Las preguntas de la app decían «Yes / No»: ahora «Sí / No».
+
+## App 0.80.1 — 23 dic 2026 (volver de Configuración)
+- Avisado por Rezi: al volver de Configuración la ventana encogía, pero Inicio se quedaba con las dos
+  columnas, cortado y con barra horizontal. La página pedía de ancho lo que ocupaban las dos columnas y
+  por eso no llegaba a encoger. Test nuevo.
+
+## App 0.80.0 — 23 dic 2026 (a lo estrecho)
+- Pedido por Rezi: la app **se abre estrecha y el doble de alta que de ancha** (460 × 920), en el centro.
+- **Vista estrecha rehecha**: todo en una columna en el orden en que se usa (titular, vídeo, enlace,
+  botones a todo lo ancho, pasos uno debajo de otro, qué se va a subir), sin barra horizontal ni nada
+  cortado. La imagen ocupa el alto que quede.
+- Configuración son columnas de trabajo y no cabe a lo estrecho: al entrar la ventana se agranda, y al
+  volver a Inicio recupera su tamaño.
+- **Título de otro juego**: «apex 75.mkv» salía como «gta3 75», porque el último título usado servía para
+  cualquier vídeo. Ahora cada juego sigue su propia serie, y los borradores ya mal puestos se corrigen.
+
+## App 0.79.0 — 23 dic 2026 (modo oscuro y movimiento de verdad)
+- Pedido por Rezi: **modo oscuro**. Botón de luna / sol arriba a la derecha, en Inicio y en
+  Configuración; se recuerda al cerrar. El cambio crece desde el botón, como los colores de inicio,
+  y los colores de inicio tienen su versión profunda. La barra de título de Windows va a juego.
+- Pedido por Rezi: el círculo de soltar el vídeo saltaba entre dos tamaños al pasar el ratón («son
+  dos frames»). Ahora crece y encoge con movimiento; también los botones principales al
+  encenderse y la palabra del paso en marcha al avanzar. Sin animaciones en Windows, van de golpe.
+- Por dentro: `ui/palette.py` (tonos en claro y en oscuro, sin Qt), `ui/tinted.py` (iconos y celdas
+  que siguen al modo), `widgets/motion.py`, `widgets/theme_button.py`, `widgets/theme_reveal.py` y
+  `ThemePresenter`. Los tests comprueban que cada letra tiene contraste suficiente en los dos modos.
+- La leyenda de la línea de tiempo no enseñaba la marca de los golpes de sonido (negro sobre negro).
+
+## App 0.78.1 — 23 dic 2026 (botones de una pieza)
+- Pedido por Rezi: «Crear todo» y «Subir todo» parecían cuatro botones (píldora + círculo). Ahora cada
+  uno es una sola píldora con el icono dentro; igual en los botones principales de Configuración.
+
+## App 0.78.0 — 23 dic 2026 (aspecto nuevo: «cartel»)
+- Pedido por Rezi («algo loco, limpio», con monks.com de referencia). Fondo piedra claro, tinta casi
+  negra y letra ancha enorme (Archivo y Archivo Expanded, OFL; sustituyen a Barlow en la app. Las
+  miniaturas y los subtítulos de los vídeos siguen con Barlow Condensed: no cambian).
+- **Inicio**: la pantalla entera se inunda de un color según lo que pasa (creando = rosa, subiendo =
+  azul, hecho = verde, parado = coral), creciendo desde los botones. El fotograma del vídeo, en
+  grande. Los pasos van escritos en grande y **la palabra es la barra de progreso**: contorno =
+  pendiente, se rellena según avanza, tachada = falló.
+- Botón principal nuevo (`PillButton`): píldora de tinta. El resto, píldoras de contorno.
+- Colores en un solo sitio (`theme.Palette`): `style.qss` los nombra como `@TEXT@`, `@BASE@`…
+- La app se ve igual con Windows en modo oscuro (estilo Fusion con paleta propia).
+- Configuración cabe a lo ancho en 1920 con Windows al 125 %. «Copiar para YouTube» se llama «Copiar».
+- Miniatura del vídeo a 1280 px (antes 640) para verla en grande. 5 tests nuevos.
+
 ## App 0.77.1 — 22 dic 2026 (pines sin frases cortadas)
 - Los Shorts de pines de un vídeo comentado tampoco empiezan ni acaban a media frase (igual que los
   del motor 3.33.0): si tu voz está pasada a texto, cada borde se mueve a la pausa más cercana,

@@ -20,7 +20,7 @@ la app lo sube todo a tu canal y lo deja programado**.
   elige **«Ya está en YouTube (lo subí yo)»** y pega su enlace. La app lee su título y fecha,
   no lo vuelve a subir, pone ese enlace en los Shorts y no programa ningún Short antes de que
   se publique (si es un **estreno**, cuenta el día del estreno). Los capítulos los pegas tú en
-  su descripción («Copiar para YouTube»): la app no edita vídeos ya subidos.
+  su descripción («Copiar»): la app no edita vídeos ya subidos.
 - **Lista y etiquetas de cada juego**: sube tú el **primer capítulo** («NTE #1») con sus
   etiquetas y en la lista del juego. En los siguientes («NTE #2»…), la app busca en el canal el
   capítulo anterior y usa su lista y sus etiquetas para el capítulo, el resumen y los Shorts

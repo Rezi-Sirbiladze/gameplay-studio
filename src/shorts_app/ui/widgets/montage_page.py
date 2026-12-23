@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
                                QHeaderView, QMessageBox, QPushButton, QRadioButton, QSpinBox, QSplitter, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -16,13 +15,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 from ...domain import Progress, format_hms
 from ...domain.montage import (HEIGHTS, MAX_PIECE_SECONDS, MAX_TARGET_MINUTES, MIN_PIECE_SECONDS, MIN_TARGET_MINUTES,
                                MontageKind, MontageOptions, MontagePiece)
-from ..theme import Palette
+from ..theme import Tone
+from ..tinted import tint_text
 from .common import SectionHeader, StatusLine, as_card, as_tooltip, help_icon, icon_button, label_with_help, muted_label
 from .progress_panel import ProgressPanel
 
 _HEADERS = ("", "Inicio", "Duración", "Qué es")
-_KIND_COLORS = {"accion": Palette.PROPOSAL, "cine": Palette.KIND_CINEMATIC, "dialogo": Palette.KIND_DIALOGUE,
-                "jefe": Palette.KIND_BOSS}
+_KIND_TONES = {"accion": Tone.KIND_EXPLORE, "cine": Tone.KIND_CINEMATIC, "dialogo": Tone.KIND_DIALOGUE,
+               "jefe": Tone.KIND_BOSS}
 
 _FIGHTS_HELP = ("Un montaje a ritmo: abre con unos planos de cinemática y después salta de jugada en jugada "
                 "(rachas de golpes de 3 a 6 s) de las peleas contra enemigos normales, con transiciones rápidas, "
@@ -121,14 +121,14 @@ class MontagePage(QWidget):
             check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             check.setCheckState(Qt.CheckState.Checked if piece.include else Qt.CheckState.Unchecked)
             kind = QTableWidgetItem(piece.label)
-            kind.setForeground(QColor(_KIND_COLORS.get(piece.kind, Palette.TEXT)))
+            tint_text(kind, _KIND_TONES.get(piece.kind, Tone.TEXT))
             cells = (check, QTableWidgetItem(format_hms(piece.start)), QTableWidgetItem(f"{piece.duration} s"), kind)
             for column, item in enumerate(cells):
                 if column:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     item.setToolTip("Doble clic: verlo en el reproductor (pestaña Pines y capítulos)")
                 if not piece.include and column:
-                    item.setForeground(QColor(Palette.MUTED))
+                    tint_text(item, Tone.MUTED)
                 self._table.setItem(row, column, item)
         self._painting = False
         self._summary.setText(summary)

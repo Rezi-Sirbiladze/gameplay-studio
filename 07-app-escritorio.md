@@ -123,7 +123,7 @@ descripción de YouTube.
 Clic derecho en un Short de cualquier lista (Shorts automáticos, clips de pines o Publicar) →
 **Editar inicio y fin…**, o el botón «Editar inicio y fin» encima de la lista de Shorts.
 
-- Se abre el vídeo ORIGINAL alrededor del Short (30 s antes y después) con su tramo en ámbar.
+- Se abre el vídeo ORIGINAL alrededor del Short (30 s antes y después) con su tramo en magenta.
   «Inicio aquí» (I) / «Fin aquí» (O) usan el momento del reproductor; también se escriben los
   tiempos (h:mm:ss) o se mueven con las flechas. «Desde el inicio» y «El final» reproducen y se
   paran solos al acabar el Short.
@@ -176,7 +176,7 @@ repartidos entre los días de los Shorts, con sus capítulos y el enlace al víd
 - «Añadir en el momento del vídeo» usa la posición del reproductor de la pestaña Pines; «Ver
   en el vídeo» lleva el reproductor a ese capítulo.
 - Lo editado se guarda solo, por vídeo, en `%APPDATA%\ShortsGenerator\capitulos\`.
-- «Copiar para YouTube» deja el texto en el portapapeles (`00:00 [🗺️] Explorando`, y a partir de
+- «Copiar» deja el texto en el portapapeles (`00:00 [🗺️] Explorando`, y a partir de
   la primera hora `01:05:58 …`) y avisa si incumple las reglas de YouTube: el primero en 00:00,
   al menos 3, cada uno de 10 s o más.
 - No sabe los nombres (jefes, zonas) ni los créditos: eso se escribe a mano.
@@ -241,8 +241,14 @@ shorts_app/
     ├── widgets/           VideoPanel, OptionsForm, ProgressPanel, ResultsTable,
     │                      PinsPage, VideoPlayer, PinTimeline (línea de tiempo dibujada a mano),
     │                      common (títulos, pasos, botones con icono, línea de estado)
-    ├── theme.py           identidad visual: colores (Palette), fuentes e iconos SVG
-    └── resources/         style.qss (estilos), fonts/ (Barlow, OFL) e icons/ (Lucide, ISC)
+    │                      HomePage (inicio) con DropZone (hueco del vídeo) y StepStrip (pasos que
+    │                      se rellenan), PillButton (botón principal)
+    ├── home_look.py       titular y color de inicio según lo que está pasando (sin Qt)
+    ├── theme.py           identidad visual: modo claro/oscuro, fuentes e iconos SVG
+    ├── palette.py         los colores (tonos) en claro y en oscuro (sin Qt)
+    ├── tinted.py          iconos y celdas que cambian de color con el modo
+    └── resources/         style.qss (estilos, colores como @NOMBRE@), fonts/ (Archivo, OFL; Barlow
+                           Condensed para los vídeos) e icons/ (Lucide, ISC)
 ```
 
 Reglas:

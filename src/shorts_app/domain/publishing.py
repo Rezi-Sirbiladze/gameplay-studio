@@ -719,6 +719,20 @@ _LAST_NUMBER = re.compile(r"(\d+)(?!.*\d)")
 _VIDEO_NUMBER = re.compile(r"(\d+)(?!.*\d)")
 
 
+def game_of(name: str) -> str:
+    """De qué juego es un archivo o un título, por lo que va delante de su número: «apex 75» y
+    «Apex #75» → «apex». Sin número, el nombre entero."""
+    match = _LAST_NUMBER.search(name)
+    return re.sub(r"[^\w]+", " ", (name[:match.start()] if match else name).replace("_", " ")).strip().lower()
+
+
+def borrowed_title(title: str, previous: str, video_stem: str) -> bool:
+    """¿Es un título que se propuso con el nombre de otro juego? Hasta la 0.79 el último título
+    usado servía para cualquier vídeo: «gta3 9» + «apex 75.mkv» → «gta3 75» (Rezi, 23 dic)."""
+    return (title != previous and title == next_long_title(previous, video_stem)
+            and title != video_stem and game_of(previous) != game_of(video_stem))
+
+
 def next_long_title(previous: str, video_stem: str) -> str:
     """Propone el título del vídeo nuevo a partir del último que se usó: «LOTF #13» con
     «LOTF 14.mkv» → «LOTF #14» (el número del archivo); si el archivo no tiene número, el

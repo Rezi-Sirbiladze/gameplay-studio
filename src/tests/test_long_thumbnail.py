@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from shorts_app.domain.long_thumbnail import ThumbnailPlan, caption_lines, plan_thumbnail, thumbnail_file_name
-from shorts_app.domain.publishing import next_long_title, PublishDraft, ShortCandidate, UploadItem, UploadKind
+from shorts_app.domain.publishing import borrowed_title, next_long_title, PublishDraft, ShortCandidate, UploadItem, UploadKind
 from shorts_app.presenters import PublishPresenter
 from shorts_app.services.contracts import LongThumbnailMaker, PublishError
 from shorts_app.services.preferences import JsonPublishDraftStore
@@ -86,6 +86,24 @@ class NextTitleTest(unittest.TestCase):
         self.assertEqual(view.settings.long_title, "Neverness to Everness #2")
         presenter.on_context_changed(Path("nte 1.mkv"), Path("salida"))   # el suyo se queda
         self.assertEqual(view.settings.long_title, "Neverness to Everness #1")
+        presenter.on_context_changed(Path("apex 75.mkv"), Path("salida"))    # otro juego: no hereda la serie
+        self.assertEqual(view.settings.long_title, "apex 75")
+
+    def test_a_title_already_borrowed_from_another_game_is_fixed(self):
+        """Rezi, 23 dic: «apex 75.mkv» salía como «gta3 75»."""
+        self.assertTrue(borrowed_title("gta3 75", "gta3 9", "apex 75"))
+        self.assertFalse(borrowed_title("Mint · GTA III #75", "gta3 9", "apex 75"))       # escrito a mano
+        self.assertFalse(borrowed_title("gta3 10", "gta3 9", "gta3 10"))                  # la misma serie
+        prefs, drafts, view = MemoryPrefs(), _MemoryDrafts(), _FakeView()
+        prefs.save_section("publicar", {"ultimo_titulo": "gta3 9"})
+        drafts.save(Path("apex 75.mkv"), PublishDraft(long_title="gta3 75"))
+        presenter = PublishPresenter(
+            view, _FakeAccount(), _SyncTasks(), drafts, _MemoryRegistry(), _FakeRunner(), _FakeJobs(),
+            shorts_reader=lambda output, video: [], chapters=lambda: None, schedule=SCHEDULE, clock=lambda: NOW,
+            shell=_FakeShell(), thumbnails=_FakeThumbnails(), preferences=prefs)
+        presenter.start()
+        presenter.on_context_changed(Path("apex 75.mkv"), Path("salida"))
+        self.assertEqual(view.settings.long_title, "apex 75")
 
 
 class _FakeCovers(LongThumbnailMaker):

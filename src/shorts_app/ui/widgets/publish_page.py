@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import QDate, QLocale, QPoint, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QPixmap
+from PySide6.QtGui import QDesktopServices, QPixmap, QTextCharFormat
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QSpinBox, QSplitter, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QFileDialog, QFo
 from ...domain import Progress
 from ...domain.publishing import MAX_SHORTS_PER_DAY, LongSource, LongTiming
 from ...presenters.views import AccountState, PublishRow, PublishSettings
-from ..theme import Palette, icon
+from ..theme import Tone, icon
+from ..tinted import tint_text
 from .common import SectionHeader, StatusLine, as_card, editable_table, icon_button, label_with_help, muted_label
 from .progress_panel import ProgressPanel
 
@@ -23,8 +24,8 @@ _HEADERS = ("", "", "Título", "Tipo", "Momento", "Día")
 _INCLUDE, _IMAGE, _TITLE, _KIND, _MOMENT, _WHEN = range(len(_HEADERS))
 _LINK = _WHEN                 # ya subido: doble clic en el día abre el vídeo en YouTube
 _THUMB = QSize(45, 80)        # Short vertical en miniatura
-_KIND_COLORS = {"Vídeo completo": Palette.ACCENT, "Montaje": Palette.ACCENT, "Jefe": Palette.KIND_BOSS, "Cinemática": Palette.KIND_CINEMATIC,
-                "Conversación": Palette.KIND_DIALOGUE, "Acción": Palette.KIND_EXPLORE, "Pin": Palette.ACCENT}
+_KIND_TONES = {"Vídeo completo": Tone.ACCENT, "Montaje": Tone.ACCENT, "Jefe": Tone.KIND_BOSS,
+               "Cinemática": Tone.KIND_CINEMATIC, "Conversación": Tone.KIND_DIALOGUE, "Acción": Tone.KIND_EXPLORE, "Pin": Tone.ACCENT}
 _TIMINGS = ((LongTiming.SAME_DAY, "El mismo día que su primer Short"),
             (LongTiming.DAY_BEFORE, "Un día antes que sus Shorts"),
             (LongTiming.IMMEDIATE, "En cuanto se suba (público)"))
@@ -37,7 +38,7 @@ COVER_HELP = ("La app la hace sola con un fotograma del último jefe del vídeo 
               "para subirla a mano si quieres. Si la app sube el vídeo completo, la pone ella (YouTube "
               "solo lo deja en canales verificados con el teléfono). Clic en la imagen para verla grande.")
 _TYPING_PAUSE_MS = 600       # el texto largo se guarda al dejar de escribir, no en cada tecla
-LEFT_WIDTH = 340
+LEFT_WIDTH = 412
 
 GUIDE = ("Una sola vez: crea un proyecto en Google Cloud, activa «YouTube Data API v3», "
          "configura la pantalla de permisos y crea un «ID de cliente OAuth» de tipo «App de escritorio». "
@@ -60,7 +61,7 @@ DETAILS_HELP = ("Lo que se pone en todo lo que sube la app. Lo normal es dejarlo
 LONG_HELP = ("«Lo sube la app»: con el texto de abajo y los capítulos de la pestaña «Pines y capítulos» "
              "en la descripción.<br><br>«Ya está en YouTube»: si lo subiste tú (suele ir más rápido desde "
              "YouTube Studio), pega su enlace. No se vuelve a subir: los Shorts llevan ese enlace y empiezan "
-             "el día que se publica. Los capítulos ponlos tú en su descripción («Copiar para YouTube»).")
+             "el día que se publica. Los capítulos ponlos tú en su descripción («Copiar»).")
 LIST_HELP = ("Marca qué se sube, cambia el título con doble clic y el orden con las flechas. "
              "Los montajes (pestaña Montajes) van al final y se reparten entre los días de los Shorts, "
              "a las 20:00, con sus capítulos y el enlace al vídeo completo. "
@@ -183,11 +184,11 @@ class PublishPage(QWidget):
             when = _read_only(data.when)
             when.setData(Qt.ItemDataRole.UserRole, data.url)
             if data.url:
-                when.setForeground(QBrush(QColor(Palette.PROPOSAL)))
+                tint_text(when, Tone.PROPOSAL)
                 when.setToolTip(f"Doble clic para abrirlo en YouTube<br><small>{data.url}</small>")
             self._table.setItem(row, _WHEN, when)
             kind = _read_only(data.kind)
-            kind.setForeground(QBrush(QColor(_KIND_COLORS.get(data.kind, Palette.TEXT))))
+            tint_text(kind, _KIND_TONES.get(data.kind, Tone.TEXT))
             self._table.setItem(row, _KIND, kind)
             image = _read_only("")
             if data.thumbnail:
@@ -255,6 +256,9 @@ class PublishPage(QWidget):
         self._first_day.setCalendarPopup(True)
         self._first_day.setLocale(QLocale(QLocale.Language.Spanish, QLocale.Country.Spain))
         self._first_day.setDisplayFormat("dddd d 'de' MMMM yyyy")
+        self._first_day.calendarWidget().setLocale(self._first_day.locale())
+        for day in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):       # de fábrica en rojo puro: en oscuro no se lee
+            self._first_day.calendarWidget().setWeekdayTextFormat(day, QTextCharFormat())
         self._read_calendar = icon_button("", "refresh-cw", tooltip="Mirar en el canal qué día toca")
         self._follow = QPushButton("Usar el día del canal")
         self._calendar_note = muted_label("")
@@ -269,6 +273,9 @@ class PublishPage(QWidget):
         self._long_source = QComboBox()
         for _, label in _SOURCES:
             self._long_source.addItem(label)
+        for box in (self._timing, self._long_source):   # la columna es estrecha: que no manden sus textos largos
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(12)
         self._existing_link = QLineEdit()
         self._existing_link.setPlaceholderText("Enlace del vídeo, p. ej. https://youtu.be/…")
         self._existing_status = muted_label("")

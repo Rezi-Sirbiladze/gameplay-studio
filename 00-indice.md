@@ -28,9 +28,9 @@ gameplay-studio/
 | [CLAUDE.md](CLAUDE.md) | Reglas para cualquier sesión de Claude que trabaje en esta carpeta |
 | [README.md](README.md) | Instalación y uso |
 
-## Estado actual (22 dic 2026)
+## Estado actual (23 dic 2026)
 
-- 775 tests (motor 3.33.0 + app 0.77.1), todos en verde (desde `src`:
+- 795 tests (motor 3.33.0 + app 0.80.2), todos en verde (desde `src`:
   `py -m unittest discover -s tests -t .`). Qué trae cada versión: [CHANGELOG.md](CHANGELOG.md).
 - Probado con NTE 1, GTA III 9 (comentado), The Witcher 11 y Apex Legends 75 (por partidas).
 - Vídeo de referencia: `nte 1.mkv` (2 h 26 min, 1440p60, 65 GB, 3 pistas de audio).

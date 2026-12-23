@@ -10,24 +10,30 @@ el presenter.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from ..domain import GeneratedClip, Progress, VideoInfo, format_hms, format_size
 from ..presenters import FormValues
 from .widgets import (AnalysisCard, ChaptersPage, HomePage, MontagePage, OptionsForm, PinsPage, ProgressPanel,
                       PublishPage, ResultsTable, ShortEditorDialog, VideoPanel)
-from .theme import APP_NAME, Palette, icon
+from .theme import APP_NAME, Tone, apply_colors, icon, is_dark
+from .tinted import retint
 from .widgets.common import SectionHeader, as_card, as_tooltip, icon_button, step_header
+from .widgets.motion import animations_enabled
+from .widgets.theme_button import ThemeButton
+from .widgets.theme_reveal import ThemeReveal
 
-LEFT_WIDTH = 360
+LEFT_WIDTH = 336
 # La ventana se puede hacer pequeña (Rezi, 20 dic): lo que no cabe hace scroll en vez de
 # obligar a un mínimo enorme (antes ~1490 × 860, lo que pedía Configuración).
 MIN_WIDTH, MIN_HEIGHT = 460, 380
+OPEN_SIZE = QSize(MIN_WIDTH, 2 * MIN_WIDTH)     # Rezi, 23 dic: abrir a lo estrecho, el doble de alta que de ancha
+_TITLE_BAR = 40
 _TAB_ICONS = ("wand-sparkles", "map-pin", "film", "upload")
 PINS_TAB = 1
 MONTAGE_TAB = 2
@@ -57,16 +63,18 @@ class MainWindow(QMainWindow):
     clip_edit_requested = Signal(Path)   # desde cualquier lista de Shorts (automáticos o de pines)
     open_output_requested = Signal()
     analyze_requested = Signal()
+    theme_toggle_requested = Signal()
     publish_shown = Signal()          # se enseña la pestaña Publicar: hay que releer Shorts y capítulos
 
     def __init__(self, title: str) -> None:
         super().__init__()
         self.setWindowTitle(title)
         self.setAcceptDrops(True)
-        self.resize(1320, 860)
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
+        self._grown_for_settings = False
         self._close_guard: Callable[[], bool] = lambda: True
 
+        self._theme_button = ThemeButton()       # el de Configuración; Inicio tiene el suyo
         self._home = HomePage()
         self._video = VideoPanel()
         self._options = OptionsForm()
@@ -100,21 +108,68 @@ class MainWindow(QMainWindow):
         self._cancel.clicked.connect(self.cancel_requested)
         self._open_output.clicked.connect(self.open_output_requested)
         self._analysis.analyze_requested.connect(self.analyze_requested)
+        for button in self._theme_buttons():
+            button.clicked.connect(self.theme_toggle_requested)
 
         self.setCentralWidget(self._build_layout())
         self.statusBar().showMessage("")
+        self.statusBar().setVisible(False)
 
     @property
     def home_page(self) -> HomePage:
         """La pantalla de inicio cumple su propio contrato (`HomeView`)."""
         return self._home
 
+    def open(self) -> None:
+        """Estrecha y alta, en el centro de la pantalla (menos alta si la pantalla no da para tanto)."""
+        screen = self.screen().availableGeometry()
+        self.resize(OPEN_SIZE.boundedTo(QSize(screen.width(), screen.height() - _TITLE_BAR)))
+        frame = self.rect()
+        frame.moveCenter(screen.center())
+        self.move(frame.left(), max(frame.top() - _TITLE_BAR // 2, screen.top()))
+        self.show()
+
     def show_settings(self) -> None:
+        """Son columnas de trabajo y no caben a lo estrecho: si hace falta, la ventana se agranda, y
+        vuelve a como estaba al volver a inicio."""
+        if self.isVisible() and not self.isMaximized() and self.width() < self._settings.minimumSizeHint().width():
+            self._grown_for_settings = True
+            self.showMaximized()
+        self.statusBar().setVisible(True)
         self._screens.setCurrentWidget(self._settings_screen)
 
     def show_home(self) -> None:
         self._pins.pause()   # que no siga sonando el vídeo de Pines
+        if self._grown_for_settings:
+            self._grown_for_settings = False
+            if self.isMaximized():
+                self.showNormal()
         self._screens.setCurrentWidget(self._home_screen)
+        self.statusBar().setVisible(False)   # inicio ya dice cómo va, y su color llega hasta abajo
+
+    # --- ThemeView -----------------------------------------------------------------------
+    def show_theme(self, dark: bool) -> None:
+        for button in self._theme_buttons():
+            button.show_dark(dark)
+        if dark == is_dark():
+            return
+        reveal = ThemeReveal(self, self._theme_origin()) if self.isVisible() and animations_enabled() else None
+        app = QApplication.instance()
+        apply_colors(app, dark)
+        retint(self.findChildren(QWidget))      # la ventana y sus diálogos
+        self._paint_tab_icons()
+        self._pins.refresh_colors()
+        self._home.refit()
+        if reveal:
+            reveal.start()
+
+    def _theme_buttons(self) -> Tuple[ThemeButton, ThemeButton]:
+        return self._home.theme_button, self._theme_button
+
+    def _theme_origin(self) -> QPoint:
+        """De dónde sale el color nuevo: del botón que se ve, que es el que se ha pulsado."""
+        button = next((b for b in self._theme_buttons() if b.isVisible()), self._home.theme_button)
+        return button.mapTo(self, button.rect().center())
 
     @property
     def pins_page(self) -> PinsPage:
@@ -239,12 +294,13 @@ class MainWindow(QMainWindow):
         back.setObjectName("flat")
         back.clicked.connect(self.show_home)
         title = QLabel("Configuración")
-        title.setObjectName("title")
+        title.setObjectName("screenTitle")
         bar = QHBoxLayout()
         bar.addWidget(back)
         bar.addSpacing(8)
         bar.addWidget(title)
         bar.addStretch()
+        bar.addWidget(self._theme_button)
         root = QSplitter(Qt.Orientation.Horizontal)
         self._left = self._build_left()
         root.addWidget(self._left)
@@ -252,7 +308,8 @@ class MainWindow(QMainWindow):
         root.setSizes([LEFT_WIDTH, 1320 - LEFT_WIDTH])
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setContentsMargins(8, 10, 8, 4)
+        layout.setSpacing(8)
         layout.addLayout(bar)
         layout.addWidget(root, stretch=1)
         return page
@@ -331,10 +388,10 @@ class MainWindow(QMainWindow):
         return page
 
     def _paint_tab_icons(self) -> None:
-        """La pestaña activa lleva el icono en ámbar, a juego con su subrayado."""
+        """La pestaña activa va en tinta: su icono, del color de su texto."""
         for index, name in enumerate(_TAB_ICONS):
-            color = Palette.ACCENT if index == self._tabs.currentIndex() else Palette.MUTED
-            self._tabs.setTabIcon(index, icon(name, color))
+            tone = Tone.ON_INK if index == self._tabs.currentIndex() else Tone.MUTED
+            self._tabs.setTabIcon(index, icon(name, tone))
 
     def _build_pins_and_chapters(self) -> QSplitter:
         """Pines y capítulos en la misma pantalla: se trabajan a la vez mientras se ve el vídeo."""
@@ -369,7 +426,7 @@ def _padded(content: QWidget) -> QWidget:
     """La página de una pestaña, con un poco de aire alrededor."""
     page = QWidget()
     layout = QVBoxLayout(page)
-    layout.setContentsMargins(6, 10, 6, 6)
+    layout.setContentsMargins(0, 6, 0, 0)
     layout.addWidget(content, stretch=1)
     return page
 

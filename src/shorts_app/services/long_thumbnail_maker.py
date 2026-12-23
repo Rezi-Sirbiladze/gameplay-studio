@@ -25,7 +25,7 @@ WIDTH, HEIGHT = 1280, 720
 JPEG_QUALITY = 90
 FONT_FILE = Path(__file__).resolve().parents[1] / "ui" / "resources" / "fonts" / "BarlowCondensed-ExtraBold.ttf"
 FALLBACK_FAMILY = "Arial"
-ACCENT = "#f4a62a"            # ámbar de la app (ui/theme.py Palette.ACCENT)
+ACCENT = "#f4a62a"            # ámbar de las miniaturas del canal (propio: no cambia con la app)
 MARGIN = 56
 SEARCH_WIDTH, SEARCH_EVERY = 320, 0.5      # fotogramas pequeños para buscar el más nítido
 

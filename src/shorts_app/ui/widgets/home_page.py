@@ -2,35 +2,42 @@
 Subir todo. Cumple `HomeView`.
 
 Rezi (13 dic): «súper limpio». Nada más a la vista: el resto está en Configuración.
+Rezi (23 dic): «algo loco, limpio». Titular enorme y la pantalla entera se inunda del color de
+lo que está pasando (`home_look.py`), desde el botón que se ha pulsado.
 No decide nada: avisa de lo que hace el usuario y pinta lo que le pide `AutopilotPresenter`.
 """
 from __future__ import annotations
 
+from math import hypot
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional, Tuple
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEasingCurve, QPointF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QPainter, QPaintEvent, QPixmap, QResizeEvent
+from PySide6.QtWidgets import (QBoxLayout, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QVBoxLayout, QWidget)
 
 from shorts.config import VIDEO_EXTENSIONS
 
 from ...domain import Progress
-from ...presenters.autopilot_presenter import Step, StepState
-from ..theme import APP_NAME, Palette, icon, icon_pixmap
-from .common import as_card, muted_label
+from ...presenters.autopilot_presenter import Step
+from ..home_look import EMPTY, RUNNING, HomeLook, idle_look, running_step
+from ..theme import APP_NAME, color, title_font
+from .common import ElidedLabel, icon_button
+from .drop_zone import DropZone
+from .motion import animations_enabled
+from .pill_button import PillButton
+from .step_strip import StepStrip
+from .theme_button import ThemeButton
 
 _FILTER = "Vídeos ({})".format(" ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS))
-_CONTENT_WIDTH = 620
-_MIN_CONTENT_WIDTH = 380
-_STEP_ICONS: Dict[StepState, tuple] = {
-    StepState.PENDING: ("circle", Palette.MUTED),
-    StepState.RUNNING: ("loader-circle", Palette.ACCENT),
-    StepState.DONE: ("circle-check", Palette.PROPOSAL),
-    StepState.FAILED: ("circle-x", Palette.WARNING),
-    StepState.SKIPPED: ("circle-minus", Palette.MUTED),
-}
+_TWO_COLUMNS = 900            # más estrecha que esto, todo va en una columna (Rezi, 20 dic: que encoja)
+_NARROWEST = 420              # lo que cabe en la ventana más estrecha, con su barra de scroll
+_MARGIN, _MARGIN_NARROW = 40, 18
+_GAP, _GAP_NARROW = 28, 14
+_HEADLINE_MIN, _HEADLINE_MAX = 30, 88
+_FLOOD_MS = 650
+_SETTINGS = "Configuración"
 
 
 class HomePage(QWidget):
@@ -45,102 +52,39 @@ class HomePage(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("home")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAcceptDrops(True)
         self._browse_dir = ""
-
-        self._drop = QLabel("Arrastra aquí el vídeo\no pulsa para elegirlo")
-        self._drop.setObjectName("homeDrop")
-        self._drop.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._drop.setMinimumHeight(110)
-        self._drop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._drop.mousePressEvent = lambda _event: self._choose_file()   # toda la zona es el botón
-        self._video_detail = muted_label("")
-        self._video_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self._link = QLineEdit()
-        self._link.setPlaceholderText("Enlace del vídeo en YouTube, si ya lo has subido tú (si no, lo sube la app)")
-        self._link.addAction(icon("link", Palette.MUTED), QLineEdit.ActionPosition.LeadingPosition)
-        self._link.setClearButtonEnabled(True)
-        self._link.editingFinished.connect(lambda: self.link_changed.emit(self._link.text().strip()))
-
-        self._create = QPushButton("  Crear todo")
-        self._create.setObjectName("hero")
-        self._create.setIcon(icon("wand-sparkles", Palette.ON_ACCENT, 20))
-        self._create.setToolTip("Saca los Shorts y el resumen del vídeo. No sube nada: revísalos y luego "
-                                "pulsa «Subir todo».")
-        self._create.clicked.connect(self.create_requested)
-        self._upload = QPushButton("  Subir todo")
-        self._upload.setObjectName("heroSecondary")
-        self._upload.setIcon(icon("upload", Palette.TEXT, 20))
-        self._upload.setToolTip("Sube a YouTube lo que hay en la carpeta de salida, programado (los Shorts al día que elijas "
-                                "en Configuración › Publicar, y el resumen), sin preguntar. Lo ya subido no se repite.")
-        self._upload.clicked.connect(self.upload_requested)
-        self._cancel = QPushButton("Parar")
-        self._cancel.setObjectName("danger")
-        self._cancel.clicked.connect(self.cancel_requested)
-        self._cancel.setVisible(False)
-
-        self._steps = QWidget()
-        self._steps.setObjectName("plain")
-        self._step_rows: List[tuple] = []
-        steps_layout = QHBoxLayout(self._steps)
-        steps_layout.setContentsMargins(0, 0, 0, 0)
-        steps_layout.setSpacing(18)
-        steps_layout.addStretch()
-        for _ in range(3):
-            pic, text = QLabel(), QLabel()
-            pic.setObjectName("icon")
-            steps_layout.addWidget(pic)
-            steps_layout.addWidget(text)
-            self._step_rows.append((pic, text))
-        steps_layout.addStretch()
-
-        self._stage = muted_label("")
-        self._stage.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._bar = QProgressBar()
-        self._bar.setTextVisible(False)
-        self._bar.setVisible(False)
-        self._outcome = QLabel("")
-        self._outcome.setWordWrap(True)
-        self._outcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._plan_title = QLabel("Al pulsar «Subir todo»")
-        self._plan_title.setObjectName("homePlanTitle")
-        self._plan = QLabel("")
-        self._plan.setObjectName("homePlan")
-        self._plan.setWordWrap(True)
-        self._plan.setTextFormat(Qt.TextFormat.PlainText)
-        for widget in (self._plan_title, self._plan):
-            widget.setVisible(False)
-        self._open = QPushButton("Abrir la carpeta")
-        self._open.setObjectName("flat")
-        self._open.setIcon(icon("folder-open", Palette.MUTED))
-        self._open.clicked.connect(self.open_output_requested)
-        self._open.setVisible(False)
-
-        settings = QPushButton("Configuración")
-        settings.setObjectName("flat")
-        settings.setIcon(icon("sliders-horizontal", Palette.MUTED))
-        settings.setToolTip("Opciones de los Shorts, pines y capítulos, montajes sueltos y la cuenta de YouTube")
-        settings.clicked.connect(self.settings_requested)
-        self._build_layout(settings)
+        self._has_video = False
+        self._running = False
+        self._wide: Optional[bool] = None       # cómo está colocada (None = aún no se ha colocado)
+        self._outcome_ok: Optional[bool] = None
+        self._last_step: Optional[int] = None
+        self._look: HomeLook = EMPTY
+        self._previous_tone = EMPTY.tone
+        self._flood = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=_FLOOD_MS)
+        self._flood.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._flood.valueChanged.connect(lambda _value: self.update())
+        self.theme_button = ThemeButton()       # lo conecta la ventana: cambia la app entera
+        self._build_widgets()
+        self._build_layout()
+        self.refit()             # que ninguna pieza quede suelta hasta que se enseñe
+        self._show_look(EMPTY)
 
     # --- API para la ventana (el vídeo lo pinta como parte de MainView) --------------------
     def show_video(self, name: str, detail: str, thumbnail: Optional[Path] = None) -> None:
-        self._drop.setPixmap(QPixmap())
-        if not name:
-            self._drop.setText("Arrastra aquí el vídeo\no pulsa para elegirlo")
-            self._video_detail.setText("")
-            return
-        self._drop.setToolTip("Pulsa para elegir otro vídeo")
-        self._video_detail.setText(f"{name}  ·  {detail}" if detail else name)
-        pixmap = QPixmap(str(thumbnail)) if thumbnail else QPixmap()
-        if pixmap.isNull():
-            self._drop.setText(name)
-            return
-        self._drop.setPixmap(pixmap.scaled(self._drop.width() - 8, self._drop.height() - 8,
-                                           Qt.AspectRatioMode.KeepAspectRatio,
-                                           Qt.TransformationMode.SmoothTransformation))
+        self._has_video = bool(name)
+        if name:
+            self._drop.show_video(QPixmap(str(thumbnail)) if thumbnail else QPixmap())
+        else:
+            self._drop.show_empty()
+        self._about.setVisible(bool(name))
+        self._video_name.setText(name)
+        self._video_detail.setText(detail if name else "")
+        self._refresh_look()
+
+    def refit(self) -> None:
+        """Qt olvida la letra puesta a mano cuando cambia la hoja de estilos (claro ↔ oscuro)."""
+        self._fit(self.width())
 
     # --- HomeView --------------------------------------------------------------------------
     def show_link(self, text: str) -> None:
@@ -151,43 +95,42 @@ class HomePage(QWidget):
         self._upload.setEnabled(can_upload)
 
     def set_running(self, running: bool) -> None:
+        """El color no cambia aquí: al acabar, el resultado llega justo después (`show_outcome`)."""
+        self._running = running
         self._create.setVisible(not running)
         self._upload.setVisible(not running)
         self._cancel.setVisible(running)
-        self._link.setEnabled(not running)
+        self._link.setVisible(not running)
         self._drop.setEnabled(not running)
-        self._bar.setVisible(running)
         if running:
             self._open.setVisible(False)
 
     def show_steps(self, steps: List[Step]) -> None:
-        for (pic, text), step in zip(self._step_rows, steps):
-            name, color = _STEP_ICONS[step.state]
-            pic.setPixmap(icon_pixmap(name, color, 18))
-            text.setText(step.label)
-            text.setToolTip(step.note)
-            text.setStyleSheet(f"color: {color if step.state != StepState.PENDING else Palette.MUTED};")
+        self._steps.show_steps(steps)
+        step = running_step(steps)
+        if step is not None:
+            self._last_step = step
+            self._show_look(RUNNING[step])
 
     def show_progress(self, progress: Progress) -> None:
-        self._stage.setText(progress.stage)
-        if progress.percent is None:
-            self._bar.setRange(0, 0)
-        else:
-            self._bar.setRange(0, 100)
-            self._bar.setValue(progress.percent)
+        percent = "" if progress.percent is None else f"  {progress.percent} %"
+        self._stage.setText(progress.stage + percent)
+        self._stage.setVisible(True)
+        self._steps.set_percent(progress.percent)
 
     def show_outcome(self, ok: Optional[bool], text: str) -> None:
+        self._outcome_ok = ok
         self._outcome.setText(text)
-        self._outcome.setObjectName("ok" if ok else "warning" if ok is False else "")
-        self._outcome.style().polish(self._outcome)
+        self._outcome.setVisible(bool(text))
         self._open.setVisible(ok is not None)
-        if ok is not None:
+        if not self._running:
             self._stage.setText("")
+            self._stage.setVisible(False)
+        self._refresh_look()
 
     def show_plan(self, lines: List[str]) -> None:
-        self._plan.setText("\n".join(f"•  {line}" for line in lines))
-        for widget in (self._plan_title, self._plan):
-            widget.setVisible(bool(lines))
+        self._plan.setText("\n".join(lines))
+        self._plan_box.setVisible(bool(lines))
 
     def show_error(self, message: str) -> None:
         QMessageBox.warning(self, APP_NAME, message)
@@ -198,68 +141,215 @@ class HomePage(QWidget):
     def set_browse_directory(self, path: Optional[Path]) -> None:
         self._browse_dir = str(path) if path else ""
 
+    # --- eventos de Qt ---------------------------------------------------------------------
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 (API de Qt)
         if event.mimeData().hasUrls() and self._drop.isEnabled():
+            self._drop.set_dragging(True)
             event.acceptProposedAction()
 
+    def dragLeaveEvent(self, _event: QDragLeaveEvent) -> None:  # noqa: N802
+        self._drop.set_dragging(False)
+
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        self._drop.set_dragging(False)
         urls = [u for u in event.mimeData().urls() if u.isLocalFile()]
         if urls:
             self.source_selected.emit(Path(urls[0].toLocalFile()))
 
-    # --- privados --------------------------------------------------------------------------
-    def _choose_file(self) -> None:
-        if not self._drop.isEnabled():
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """De ancho nunca pide más que la vista estrecha. Si pidiera lo que ocupan las dos columnas, al
+        encoger la ventana de golpe la página no llegaría a encoger y no sabría que toca una."""
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), _NARROWEST), hint.height())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        self._fit(event.size().width())
+        super().resizeEvent(event)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+        """El color anterior y, encima, el nuevo: un círculo que crece desde los botones."""
+        painter = QPainter(self)
+        now = color(self._look.tone)
+        if self._flood.state() != QVariantAnimation.State.Running:
+            painter.fillRect(self.rect(), now)
             return
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), color(self._previous_tone))
+        origin = QPointF(self._actions.mapTo(self, self._actions.rect().center()))
+        reach = hypot(max(origin.x(), self.width() - origin.x()), max(origin.y(), self.height() - origin.y()))
+        radius = reach * float(self._flood.currentValue())
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(now)
+        painter.drawEllipse(origin, radius, radius)
+
+    # --- privados --------------------------------------------------------------------------
+    def _refresh_look(self) -> None:
+        if not self._running:
+            self._show_look(idle_look(self._has_video, self._outcome_ok, self._last_step))
+
+    def _show_look(self, look: HomeLook) -> None:
+        self._headline.setText(look.headline)
+        previous, self._look = self._look, look
+        if look.tone == previous.tone:
+            return
+        self._previous_tone = previous.tone
+        self._flood.stop()
+        if self.isVisible() and animations_enabled():
+            self._flood.start()
+        self.update()
+
+    def _choose_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Elige el vídeo", self._browse_dir, _FILTER)
         if path:
             self.source_selected.emit(Path(path))
 
-    def _build_layout(self, settings: QPushButton) -> None:
-        title = QLabel(APP_NAME)
-        title.setObjectName("homeTitle")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    def _fit(self, width: int) -> None:
+        """Dos columnas si cabe; si no, una. El titular crece con la ventana."""
+        wide = width >= _TWO_COLUMNS
+        if wide != self._wide:
+            self._wide = wide
+            self._arrange(wide)
+        column = width * 0.44 if wide else width - 2 * _MARGIN_NARROW
+        self._headline.setFont(title_font(min(max(column / 7.6, _HEADLINE_MIN), _HEADLINE_MAX)))
+
+    def _arrange(self, wide: bool) -> None:
+        """Ancha: las palabras y los botones a la izquierda, la imagen a la derecha. Estrecha: en el
+        orden en que se usa (titular, vídeo, enlace y botones), con los pasos uno debajo de otro."""
+        for part in (self._words, self._picture, self._controls):
+            self._hero.removeWidget(part)
+        if wide:
+            self._hero.addWidget(self._words, 0, 0, Qt.AlignmentFlag.AlignTop)
+            self._hero.addWidget(self._controls, 1, 0, Qt.AlignmentFlag.AlignBottom)
+            self._hero.addWidget(self._picture, 0, 1, 2, 1)
+        else:
+            for row, part in enumerate((self._words, self._picture, self._controls)):
+                self._hero.addWidget(part, row, 0)
+        for row, stretch in enumerate((1, 0, 0) if wide else (0, 1, 0)):
+            self._hero.setRowStretch(row, stretch)
+        for column, stretch in enumerate((9, 11) if wide else (1, 0)):
+            self._hero.setColumnStretch(column, stretch)
+        self._hero.setHorizontalSpacing(_MARGIN if wide else 0)
+        self._hero.setVerticalSpacing(16 if wide else _GAP_NARROW)
+
+        self._plan_row.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+        self._plan_row.setSpacing(_MARGIN if wide else 4)
+        for index, stretch in enumerate((9, 11) if wide else (0, 0)):
+            self._plan_row.setStretch(index, stretch)
+        for index in range(self._buttons.count() - 1):          # el último es el hueco de la derecha
+            self._buttons.setStretch(index, 0 if wide else 1)   # estrecha: a todo lo ancho
+        self._buttons.setStretch(self._buttons.count() - 1, 1 if wide else 0)
+        self._settings.setText(f" {_SETTINGS}" if wide else "")
+        self._steps.set_stacked(not wide)
+        self._root.setContentsMargins(*[_MARGIN if wide else _MARGIN_NARROW] * 4)
+        self._root.setSpacing(_GAP if wide else _GAP_NARROW)
+
+    def _build_widgets(self) -> None:
+        self._headline = QLabel()
+        self._drop = DropZone()
+        self._drop.show_empty()
+        self._drop.clicked.connect(self._choose_file)
+        self._video_name = ElidedLabel()
+        self._video_name.setObjectName("title")
+        self._video_detail = QLabel("")
+
+        self._link = QLineEdit()
+        self._link.setObjectName("homeLink")
+        self._link.setPlaceholderText("Enlace de YouTube, si ya lo has subido tú")
+        self._link.setToolTip("Si lo dejas vacío, el vídeo completo lo sube la app")
+        self._link.setClearButtonEnabled(True)
+        self._link.editingFinished.connect(lambda: self.link_changed.emit(self._link.text().strip()))
+
+        self._create = PillButton("Crear todo", "wand-sparkles", hero=True)
+        self._create.setToolTip("Saca los Shorts y el resumen del vídeo. No sube nada: revísalos y luego "
+                                "pulsa «Subir todo».")
+        self._create.clicked.connect(self.create_requested)
+        self._upload = PillButton("Subir todo", "upload", hero=True, outlined=True)
+        self._upload.setToolTip("Sube a YouTube lo que hay en la carpeta de salida, programado (los Shorts al día que elijas "
+                                "en Configuración › Publicar, y el resumen), sin preguntar. Lo ya subido no se repite.")
+        self._upload.clicked.connect(self.upload_requested)
+        self._cancel = PillButton("Parar", "square", hero=True)
+        self._cancel.clicked.connect(self.cancel_requested)
+        self._cancel.setVisible(False)
+
+        self._stage = QLabel("")
+        self._stage.setObjectName("homeStage")
+        self._outcome = QLabel("")
+        self._outcome.setObjectName("homeOutcome")
+        for label in (self._stage, self._outcome):
+            label.setWordWrap(True)
+            label.setVisible(False)
+        self._open = icon_button("Abrir la carpeta", "folder-open")
+        self._open.clicked.connect(self.open_output_requested)
+        self._open.setVisible(False)
+
+        self._steps = StepStrip()
+        self._plan = QLabel("")
+        self._plan.setObjectName("homePlan")
+        self._plan.setWordWrap(True)
+        self._plan.setTextFormat(Qt.TextFormat.PlainText)
+
+    def _build_layout(self) -> None:
+        wordmark = QLabel(APP_NAME)
+        wordmark.setObjectName("wordmark")
+        self._settings = icon_button(_SETTINGS, "sliders-horizontal",
+                                     tooltip="Configuración: opciones de los Shorts, pines y capítulos, montajes sueltos y la cuenta de YouTube")
+        self._settings.setObjectName("flat")
+        self._settings.setAccessibleName(_SETTINGS)
+        self._settings.clicked.connect(self.settings_requested)
         top = QHBoxLayout()
+        top.addWidget(wordmark)
         top.addStretch()
-        top.addWidget(settings)
+        top.addWidget(self._settings)
+        top.addWidget(self.theme_button)
 
-        card = QWidget()
-        as_card(card)
-        card.setMaximumWidth(_CONTENT_WIDTH)      # se encoge con la ventana (Rezi, 20 dic)
-        card.setMinimumWidth(_MIN_CONTENT_WIDTH)
-        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        buttons.addWidget(self._create)
-        buttons.addWidget(self._upload)
-        buttons.addWidget(self._cancel)
-        buttons.addStretch()
-        inner = QVBoxLayout(card)
-        inner.setContentsMargins(28, 24, 28, 24)
-        inner.setSpacing(14)
-        inner.addWidget(self._drop)
-        inner.addWidget(self._video_detail)
-        inner.addWidget(self._link)
-        inner.addSpacing(6)
-        inner.addLayout(buttons)
-        inner.addWidget(self._steps)
-        inner.addWidget(self._bar)
-        inner.addWidget(self._stage)
-        inner.addWidget(self._outcome)
-        inner.addWidget(self._open, alignment=Qt.AlignmentFlag.AlignCenter)
-        inner.addSpacing(4)
-        inner.addWidget(self._plan_title)
-        inner.addWidget(self._plan)
+        self._actions = QWidget()
+        self._buttons = QHBoxLayout(self._actions)
+        self._buttons.setContentsMargins(0, 0, 0, 0)
+        self._buttons.setSpacing(12)
+        for button in (self._create, self._upload, self._cancel):
+            self._buttons.addWidget(button)
+        self._buttons.addStretch()
 
-        centered = QHBoxLayout()
-        centered.addStretch()
-        centered.addWidget(card)
-        centered.addStretch()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 16, 24, 24)
-        layout.addLayout(top)
-        layout.addStretch(1)
-        layout.addWidget(title)
-        layout.addSpacing(18)
-        layout.addLayout(centered)
-        layout.addStretch(2)
+        self._words, words = _column(16)
+        words.addWidget(self._headline)
+        words.addWidget(self._stage)
+        words.addWidget(self._outcome)
+        words.addWidget(self._open, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._controls, controls = _column(16)
+        controls.addWidget(self._link)
+        controls.addWidget(self._actions)
+
+        self._about = QWidget()
+        about = QHBoxLayout(self._about)
+        about.setContentsMargins(0, 0, 0, 0)
+        about.addWidget(self._video_name, stretch=1)
+        about.addWidget(self._video_detail)
+        self._picture, picture = _column(10)
+        picture.addWidget(self._drop, stretch=1)
+        picture.addWidget(self._about)
+        self._about.setVisible(False)        # sin vídeo no hay nada que contar
+
+        self._hero = QGridLayout()        # sus piezas las coloca `_arrange`
+
+        self._plan_box = QWidget()
+        plan_title = QLabel("Al pulsar «Subir todo»")
+        plan_title.setObjectName("homePlanTitle")
+        self._plan_row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._plan_box)
+        self._plan_row.setContentsMargins(0, 0, 0, 0)
+        self._plan_row.addWidget(plan_title, alignment=Qt.AlignmentFlag.AlignTop)
+        self._plan_row.addWidget(self._plan)
+        self._plan_box.setVisible(False)
+
+        self._root = QVBoxLayout(self)
+        self._root.addLayout(top)
+        self._root.addLayout(self._hero, stretch=1)
+        self._root.addWidget(self._steps)
+        self._root.addWidget(self._plan_box)
+
+
+def _column(spacing: int) -> Tuple[QWidget, QVBoxLayout]:
+    box = QWidget()
+    layout = QVBoxLayout(box)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    return box, layout
