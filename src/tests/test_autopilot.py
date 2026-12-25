@@ -5,7 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from shorts_app.domain.plan_overview import PlanOverview, PlanRow
 from shorts_app.presenters.autopilot_presenter import (BUSY, NO_VIDEO, AutopilotPresenter, StepState)
+
+
+PLAN = PlanOverview((PlanRow("10 Shorts", "del mar 22 al jue 31 dic, 20:00"),))
 
 
 class FakeView:
@@ -20,7 +24,7 @@ class FakeView:
     def show_progress(self, progress): pass
     def show_outcome(self, ok, text): self.outcome = (ok, text)
     def show_error(self, message): self.errors.append(message)
-    def show_plan(self, lines): self.plan = lines
+    def show_plan(self, plan): self.plan = plan
     def confirm(self, question): return self.answer
 
     def states(self):
@@ -166,9 +170,9 @@ class AutopilotTest(unittest.TestCase):
         self.assertEqual(self.steps.calls, ["subir"])
 
     def test_plan_that_arrives_before_the_video_is_shown_when_it_is_chosen(self):
-        self.presenter.on_plan_changed(["10 Shorts…"])      # Publicar avisa antes que inicio
+        self.presenter.on_plan_changed(PLAN)      # Publicar avisa antes que inicio
         self._choose()
-        self.assertEqual(self.view.plan, ["10 Shorts…"])
+        self.assertEqual(self.view.plan, PLAN)
 
     def test_upload_problem_says_where_to_fix_it(self):
         self._choose()
@@ -229,11 +233,22 @@ class AutopilotTest(unittest.TestCase):
         self.assertEqual(self.view.states()[0], StepState.DONE)
 
     def test_shows_what_upload_all_will_do_only_with_a_video(self):
-        self.presenter.on_plan_changed(["10 Shorts…"])
-        self.assertEqual(self.view.plan, [])
+        self.presenter.on_plan_changed(PLAN)
+        self.assertIsNone(self.view.plan)
         self._choose()
-        self.presenter.on_plan_changed(["10 Shorts…"])
-        self.assertEqual(self.view.plan, ["10 Shorts…"])
+        self.presenter.on_plan_changed(PLAN)
+        self.assertEqual(self.view.plan, PLAN)
+
+    def test_the_plan_hides_while_creating_and_stays_while_uploading(self):
+        self._choose()
+        self.presenter.on_plan_changed(PLAN)
+        self.presenter.on_create()
+        self.presenter.on_plan_changed(PLAN)               # Publicar relee la salida a medias
+        self.assertIsNone(self.view.plan)
+        self.presenter.on_cancel()
+        self.assertEqual(self.view.plan, PLAN)
+        self.presenter.on_upload()
+        self.assertEqual(self.view.plan, PLAN)
 
     def test_a_folder_is_not_for_the_buttons(self):
         self.presenter.on_context_changed(self.dir, self.dir / "salida")

@@ -467,3 +467,31 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
 - Motor 3.31 (22 dic): leer bajas con la GPU (`h264_cuvid`) es PEOR que con la CPU: 5 trozos de
   60 s a la vez, 54 s frente a 22 s (Apex 75) y 45 s frente a 16 s (NTE 1); `-resize` no cambia
   nada. Lo caro de buscar bajas es el OCR (unas 240 imágenes en la prueba), no decodificar.
+- Motor 3.34 (23 dic, Apex 76): el nivel fijo de HUD no separa jugar de mirar a otro (0,49-0,55
+  mirando; 0,51 en bajas propias de Apex 75). Sí lo hace **barra fija seguida + HUD por debajo del
+  80 % del habitual de ese vídeo**, contando desde que el HUD desaparece: si se alarga más atrás se
+  come la última baja propia (Apex 75, 15:14). Medido en Apex 75 y 76; GTA 3, NTE y Witcher, igual.
+- Una regla que retoca el color se prueba en un escenario **claro**: «intenso» llevaba 10 días y solo
+  se vio mal al salir un mapa blanco (E-District).
+- Motor 3.35 (23 dic, Apex 76): los bordes de un trozo salen de los **disparos** (`shots`), no de
+  segundos fijos; lo que manda como momento es lo que **anuncia el juego**. Leídos los 54 minutos: 7
+  bajas, 11 ayudas y 3 caídas, y ninguna baliza, puerta o motor pasa por pelea.
+- App 0.83 (23 dic, Apex 77): un vídeo de 2 h con 27 bajas rompió reglas que con 7 iban bien (acortar los
+  trozos hasta que quepan todos). **Probar cada regla con un vídeo corto y otro largo.**
+- Motor 3.36 (24 dic, Apex 77): antes de mejorar un detector, **contar qué se detecta y qué se enseña**. «Faltan
+  bajas» era casi todo selección (27 encontradas, 12 en el Short). El registro de bajas añade 1 baja y 1 caída;
+  el cargador bajó 43 veces y en 12 no se oyó ninguna ráfaga. El lector no ve cargadores de una cifra (escopetas).
+- Motor 3.36.1 (24 dic, Apex 77): «sobran los últimos 40 s» eran disparos **de otros**: el audio no dice quién dispara,
+  el cargador sí (quieto = no eres tú). Al acortar finales, mirar los fotogramas de **cada** pieza que cambia: en
+  dos de ellas era una pausa y la pelea seguía (2:10:31, 1:51:59); de ahí `RESUME`.
+- Motor 3.37 (24 dic, Apex 77, un fotograma cada 4 s): el marcador de **daño** se lee muy bien (785 lecturas, 13 vueltas a
+  empezar, casi una por partida); el de **bajas** no: va entre dibujos y sale «3384» por «3 / 8 / 4». De 340 s con daño,
+  en 30 no se oía ningún disparo ni bajaba el cargador. Cambian 5 de 21 trozos de bajas, 20 s más en total. El daño de
+  la pelea **anterior** retrasaba el principio de la siguiente (12:21 → 12:34): por eso solo puede adelantarlo.
+- Otros proyectos mirados (solo la idea): Auto Gaming Montage Maker busca la imagen del cartel «ELIMINATED» en todo
+  el fotograma y corta 3 s fijos; leer el texto y los disparos, como aquí, ya da más.
+- Motor 3.38 (25 dic, GTA 3 #10): lo que otro paso ya ha leído vale más que una lectura nueva: los títulos de misión llevaban
+  versiones guardados en los carteles de los fails mientras el capítulo esperaba a una lectura de una hora. **Las comillas a los
+  dos lados** no dan ni un falso en Apex 75, 76 y 77 (1.782 carteles); con una sola, tres. El buscador rápido (640 px) no ve
+  «Mission passed» y ni a 960 px sale en todos los fotogramas: cada 0,5 s y aceptando la palabra suelta, 3 de 3.
+  La pausa está a -90 dB y las cinemáticas entre -29 y -47. NTE 1 y Witcher, iguales; GTA 3 #9 pierde un Short (52:15).

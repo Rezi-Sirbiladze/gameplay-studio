@@ -177,3 +177,14 @@ class TitleBaseTest(unittest.TestCase):
         existing = ExistingVideo("0Yo_eUW4Co0", "Grand Theft Aero · GTA III #9", None)
         self.assertEqual(montage_title(title_base(draft, existing), "resumen"), "Resumen · GTA III #9")
         self.assertEqual(title_base(PublishDraft(long_title="NTE #2")), "NTE #2")
+
+    def test_an_episode_without_name_leaves_no_loose_separator(self):
+        """GTA 3 #10 (25 dic): « · GTA III #10» se subió como «Resumen · · GTA III #10»."""
+        from shorts_app.domain.publishing import LongSource, PublishDraft, title_base, without_loose_separators
+        from shorts_app.domain.publishing import ExistingVideo
+        for title in (" · GTA III #10", "· GTA III #10", "| GTA III #10", "Señuelo · GTA III #10", "GTA III #10 · "):
+            self.assertEqual(title_base(PublishDraft(long_title=title)), "GTA III #10")
+            draft = PublishDraft(long_source=LongSource.YOUTUBE)
+            self.assertEqual(title_base(draft, ExistingVideo("mqk8m36X6Ts", title, None)), "GTA III #10")
+        self.assertEqual(title_base(PublishDraft(long_title=" · ")), "")
+        self.assertEqual(without_loose_separators("Señuelo · GTA III #10"), "Señuelo · GTA III #10")

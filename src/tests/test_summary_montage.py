@@ -118,7 +118,7 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual((fx[1].title, fx[2].title), ("Taygedo", ""))
         self.assertFalse(fx[1].punch)
         self.assertTrue(fx[2].punch and fx[2].flash)
-        self.assertEqual(style_for(MontageKind.SUMMARY).grade, "intenso")
+        self.assertEqual(style_for(MontageKind.SUMMARY).grade, "")       # el color del vídeo, sin quemar claros
 
 
 if __name__ == "__main__":

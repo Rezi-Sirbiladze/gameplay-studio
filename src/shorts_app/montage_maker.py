@@ -46,7 +46,7 @@ from .services.report_reader import DEATHS_REPORT_NAME
 from .services.report_writer import write_deaths_report
 from .services.signals_lookup import audio_track_for, find_black_runs
 from .domain import format_hms
-from .domain.montage import DEFAULT_HEIGHT, HEIGHTS, SHORT_KINDS, MontageKind, MontagePiece, montage_description
+from .domain.montage import DEFAULT_HEIGHT, HEIGHTS, ORIGINAL_HEIGHT, SHORT_KINDS, MontageKind, MontagePiece, montage_description
 from .domain.montage_style import plan_effects, style_for
 
 PIECE_KIND = "trozo"
@@ -69,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--estilo", choices=[k.value for k in MontageKind], default="",
                    help="Montaje con transiciones y efectos de ese tipo (sin él: solo fundidos y pegar)")
     p.add_argument("--titulo", default=None, help="Título grande al principio (por defecto, el del estilo)")
-    p.add_argument("--alto", type=int, choices=HEIGHTS, default=DEFAULT_HEIGHT, help="Alto del vídeo (16:9)")
+    p.add_argument("--alto", type=int, choices=HEIGHTS, default=DEFAULT_HEIGHT, help="Alto del vídeo (16:9); 0 = el del original")
     p.add_argument("--fundido", type=float, default=DEFAULT_FADE, help="Fundido a negro entre trozos (s)")
     p.add_argument("--codificador", choices=ENCODER_CHOICES, default=RenderSettings().encoder)
     return p
@@ -107,7 +107,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         style = MontageKind(args.estilo) if args.estilo else None
         if style in SHORT_KINDS:                 # un Short vertical, no un montaje horizontal
             return _deaths_short(ffmpeg, args, ranges, destination, style.value)
-        settings = horizontal_settings(args.alto, args.codificador, 0.0 if style else args.fundido)
+        settings = horizontal_settings(_height(ffmpeg, args), args.codificador, 0.0 if style else args.fundido)
         renderer = ClipRenderer(ffmpeg, layout_for(settings), settings)
         _clean(work_dir)
         starts, used = None, ranges
@@ -144,6 +144,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         total = int(ffmpeg.probe_duration(destination))
     print(f"\nTerminado: {destination.name} ({format_hms(total)}, {len(used)} trozos). Índice: {index_file.name}")
     return 0
+
+
+def _height(ffmpeg: FFmpeg, args: argparse.Namespace) -> int:
+    if args.alto != ORIGINAL_HEIGHT:
+        return args.alto
+    width, height = ffmpeg.probe_size(args.video)
+    return min(MAX_HEIGHT, max(2, round(max(height, width * 9 / 16) / 2) * 2))    # 21:9: que no pierda ancho
 
 
 def _deaths_short(ffmpeg: FFmpeg, args: argparse.Namespace, pieces: List[Piece], destination: Path,
@@ -203,6 +210,7 @@ def _compose(ffmpeg: FFmpeg, renderer: ClipRenderer, settings: RenderSettings, s
     return starts
 
 
+MAX_HEIGHT = 2160              # h264 por GPU no admite más de 4096 de ancho
 BLACK_FPS = AnalysisSettings().cut_fps   # a cuántos fotogramas/s mide los negros el análisis
 
 

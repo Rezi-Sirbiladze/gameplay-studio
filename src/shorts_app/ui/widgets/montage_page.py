@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ...domain import Progress, format_hms
-from ...domain.montage import (HEIGHTS, MAX_PIECE_SECONDS, MAX_TARGET_MINUTES, MIN_PIECE_SECONDS, MIN_TARGET_MINUTES,
+from ...domain.montage import (HEIGHTS, ORIGINAL_HEIGHT, MAX_PIECE_SECONDS, MAX_TARGET_MINUTES, MIN_PIECE_SECONDS, MIN_TARGET_MINUTES,
                                MontageKind, MontageOptions, MontagePiece)
 from ..theme import Tone
 from ..tinted import tint_text
@@ -64,7 +64,7 @@ class MontagePage(QWidget):
         self._auto = QCheckBox("Crear el resumen solo al generar los Shorts")
         self._height = QComboBox()
         for height in HEIGHTS:
-            self._height.addItem(f"{height}p", height)
+            self._height.addItem(f"{height}p" if height else "La del original", height)
         self._table = QTableWidget(0, len(_HEADERS))
         self._summary = muted_label("")
         self._message = StatusLine()
@@ -98,7 +98,7 @@ class MontagePage(QWidget):
             kind=self._kind(),
             reel_minutes=self._minutes.value(), max_cut=self._piece.value(),
             include_dialogue=self._dialogue.isChecked(),
-            height=int(self._height.currentData() or HEIGHTS[1]), auto_after_shorts=self._auto.isChecked())
+            output_height=int(self._height.currentData() or ORIGINAL_HEIGHT), auto_after_shorts=self._auto.isChecked())
 
     def set_montage_options(self, options: MontageOptions) -> None:
         self._painting = True
@@ -108,8 +108,8 @@ class MontagePage(QWidget):
         self._piece.setValue(options.max_cut)
         self._dialogue.setChecked(options.include_dialogue)
         self._auto.setChecked(options.auto_after_shorts)
-        index = self._height.findData(options.height)
-        self._height.setCurrentIndex(index if index >= 0 else 1)
+        index = self._height.findData(options.output_height)
+        self._height.setCurrentIndex(max(index, 0))
         self._painting = False
         self._sync_kind()
 
@@ -225,8 +225,8 @@ class MontagePage(QWidget):
         form = QFormLayout()
         form.addRow(self._minutes_label, self._minutes)
         form.addRow(self._piece_label, self._piece)
-        form.addRow(label_with_help("Calidad", "Alto del vídeo horizontal. 1080p va bien para YouTube; 1440p "
-                                               "tarda más y ocupa más."), self._height)
+        form.addRow(label_with_help("Calidad", "Alto del vídeo horizontal. «La del original» no pierde detalle; con "
+                                               "menos, tarda y ocupa menos."), self._height)
         auto_row = QHBoxLayout()
         auto_row.addWidget(self._auto)
         auto_row.addWidget(help_icon(_AUTO_HELP))

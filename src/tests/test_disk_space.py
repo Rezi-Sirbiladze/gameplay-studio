@@ -10,9 +10,9 @@ class DiskSpaceTest(unittest.TestCase):
     def test_enough_space_says_nothing_and_little_space_says_how_much(self):
         folder = Path(tempfile.gettempdir()) / "no existe aún" / "salida ñ"
         self.assertEqual(space_problem(folder, 300, lambda _: 50 * GB), "")
-        problem = space_problem(folder, 300, lambda _: GB // 2)       # 10 Shorts de 30 s: ~1,6 GB
+        problem = space_problem(folder, 300, lambda _: GB // 2)       # 10 Shorts de 30 s: ~3,6 GB
         self.assertIn("quedan 0,5 GB", problem)
-        self.assertIn("1,6 GB", problem)
+        self.assertIn("3,6 GB", problem)
 
     def test_unknown_free_space_does_not_block(self):
         def broken(_):

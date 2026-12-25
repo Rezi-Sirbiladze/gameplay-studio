@@ -108,6 +108,7 @@ def shots_per_second(pcm_file: Path, sample_rate: int, chunk_seconds: int = CHUN
 
 # --- varias pistas: mezcla, juego y voz ------------------------------------------------------------
 SOUND_DB = -50.0          # un segundo por encima de esto «suena»
+COPY_DB, COPY_SHARE = 0.5, 0.98   # dos pistas que suenan igual (± dB) en casi todos sus segundos son la misma
 GAME_MIN_SOUND = 0.8      # el juego suena casi siempre (GTA 3: 96 % de los segundos)
 VOICE_MIN_SOUND = 0.05    # una voz habla a ratos (Rezi en gta3 9: 38 %); un micro apagado, nunca
 VOICE_MAX_SOUND = 0.8
@@ -136,17 +137,26 @@ def audio_roles(tracks: Sequence[Sequence[float]]) -> AudioRoles:
 
     Sin saber cómo se llamen: una pista aparte (no la primera) que suena casi siempre es el
     juego; una que suena a ratos (se habla y se calla) es la voz. Un micro sin conectar (NTE:
-    -91 dB) no cuenta. Con una sola pista no se sabe nada."""
+    -91 dB) no cuenta. Con una sola pista no se sabe nada. Una pista igual que la mezcla nunca es
+    la voz: es que solo suena el juego (Apex 76: con ratos callados pasaba por voz y Whisper se
+    inventaba «¡Suscríbete al canal!»)."""
     def sounding(track: Sequence[float]) -> float:
         return sum(1 for db in track if db > SOUND_DB) / len(track) if track else 0.0
 
     shares = {i: sounding(t) for i, t in enumerate(tracks) if i > 0}
-    games = [i for i, share in shares.items() if share >= GAME_MIN_SOUND]
-    voices = [i for i, share in shares.items() if VOICE_MIN_SOUND <= share < VOICE_MAX_SOUND]
+    copies = {i for i in shares if _same_sound(tracks[0], tracks[i])}
+    games = [i for i, share in shares.items() if share >= GAME_MIN_SOUND or i in copies]
+    voices = [i for i, share in shares.items() if i not in copies and VOICE_MIN_SOUND <= share < VOICE_MAX_SOUND]
     voice = min(voices, key=lambda i: shares[i]) if voices else None
     if voice is not None and _spread(tracks[voice]) < VOICE_MIN_SPREAD:
         return AudioRoles(game=games[0] if games else None, foreign=voice)
     return AudioRoles(game=games[0] if games else None, voice=voice)
+
+
+def _same_sound(a: Sequence[float], b: Sequence[float]) -> bool:
+    """¿Suenan igual segundo a segundo? (solo cuentan los segundos en que suena alguna)."""
+    heard = [abs(x - y) <= COPY_DB for x, y in zip(a, b) if x > SOUND_DB or y > SOUND_DB]
+    return bool(heard) and sum(heard) >= COPY_SHARE * len(heard)
 
 
 def _spread(track: Sequence[float]) -> float:

@@ -69,12 +69,15 @@ _HEADERS = ["video", "archivo", "tipo", "inicio", "fin", "duracion_s", "puntuaci
 def write_deaths_report(output_dir: Path, video: str, file_name: str, segments: Sequence[Range],
                         kind: str = DEATHS_KIND) -> None:
     """La fila del Short de muertes (o de bajas: `kind`) de `video` en `informe_fails.csv` (las de
-    otros vídeos o del otro tipo se quedan). Mismas columnas que el informe del motor."""
+    otros vídeos o del otro tipo se quedan). Si son varios Shorts, el primero quita los de la vez
+    anterior y los demás se añaden. Mismas columnas que el informe del motor."""
+    first = file_name.rsplit(".", 1)[0].endswith(f"_{kind}")
+    replaced = lambda row: (row[0], row[2:3]) == (video, [kind]) and (first or row[1] == file_name)
     path = output_dir / DEATHS_REPORT_NAME
     rows: List[List[str]] = []
     try:
         with path.open(newline="", encoding="utf-8-sig") as fh:
-            rows = [row for row in list(csv.reader(fh, delimiter=";"))[1:] if row and (row[0], row[2:3]) != (video, [kind])]
+            rows = [row for row in list(csv.reader(fh, delimiter=";"))[1:] if row and not replaced(row)]
     except FileNotFoundError:
         pass
     rows.append([video, file_name, kind, format_hms(segments[0][0]), format_hms(segments[-1][1]),

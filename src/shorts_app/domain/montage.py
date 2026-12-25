@@ -12,6 +12,7 @@ montaje (cortes cortos centrados en los golpes) está en `highlights.py`; sus ef
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import List, Optional, Sequence, Tuple
@@ -23,24 +24,27 @@ Range = Tuple[int, int]          # (inicio, fin exclusivo) en segundos del víde
 DEAD_RUN = 3                     # s de pantalla muerta seguida (menú, carga) que se quitan
 MIN_TARGET_MINUTES, MAX_TARGET_MINUTES = 1, 10
 MIN_PIECE_SECONDS, MAX_PIECE_SECONDS = 3, 6     # jugadas de 3-6 s (el ejemplo de montaje de Rezi)
-HEIGHTS = (720, 1080, 1440)
-DEFAULT_HEIGHT = 1080
+ORIGINAL_HEIGHT = 0             # el alto del vídeo original: sin bajar la calidad (Rezi, 23 dic)
+HEIGHTS = (ORIGINAL_HEIGHT, 720, 1080, 1440)
+DEFAULT_HEIGHT = ORIGINAL_HEIGHT
 # Menos que esto no es un vídeo: en GTA 3 (gta3 9, 19 dic) la historia fuera de los Shorts eran
 # 5 trozos de 11 s. «Crear los tres» se lo salta; a mano se avisa y se puede crear igualmente.
 MIN_MONTAGE_SECONDS = 30
+SHORT_LIMIT = 170               # s de un Short de bajas o de fails (YouTube admite hasta 180)
 MIN_DEATHS_SHORT = 5            # muertes o fallos para su Short: con 3 salía uno de 15 s (NTE), muy flojo
+MIN_LOST_MATCHES_SHORT = 3      # partidas perdidas: cada una lleva lo de antes de caer (3 = 24 s)
 
 CHAPTERS_HEADER = "Capítulos (para la descripción de YouTube):"
 INDEX_HEADER = "De dónde sale cada trozo:"
 YOUTUBE_MIN_CHAPTER = 10         # s: YouTube no acepta capítulos más cortos
 YOUTUBE_MIN_CHAPTERS = 3         # y necesita al menos 3 para enseñarlos
 
-KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe", "aviso": "Aviso de misión"}
+KIND_LABELS = {"intro": "Presentación", "outro": "Despedida", "fallo": "Intento fallido", "short": "Short", "accion": "Pelea", "cine": "Cinemática", "dialogo": "Conversación", "jefe": "Jefe", "aviso": "Aviso de misión", "victoria": "Victoria", "superada": "Misión superada"}
 
 
 # Icono fijo en los capítulos del montaje para lo que no es de un capítulo del vídeo (Rezi, 20 dic:
 # «los resúmenes no llevan emojis»; el resto lleva el del capítulo del vídeo, como en la pestaña).
-_FIXED_ICONS = {"intro": "🎮", "outro": "👋", "fallo": "❌"}
+_FIXED_ICONS = {"intro": "🎮", "outro": "👋", "fallo": "❌", "superada": "🏆"}
 
 # Tipo de trozo → tipo de capítulo cuyo nombre lleva (valores de domain.chapters.ChapterKind).
 _NAMED_KINDS = {"jefe": "jefe", "cine": "cine", "dialogo": "dialogo"}
@@ -69,7 +73,8 @@ class MontageOptions:
     reel_minutes: int = 2            # peleas: duración aproximada del montaje
     max_cut: int = 6                 # peleas: lo más largo que dura una jugada
     include_dialogue: bool = True    # historia: también las conversaciones
-    height: int = DEFAULT_HEIGHT     # alto del vídeo (16:9): 720, 1080 o 1440
+    output_height: int = DEFAULT_HEIGHT   # alto del vídeo (16:9). Antes se guardaba como `height`, siempre con
+                                     # 1080 aunque nadie lo eligiera: ese valor ya no se lee
     auto_after_shorts: bool = True   # al terminar de generar Shorts, crear los montajes solos
 
     def normalized(self) -> "MontageOptions":
@@ -77,7 +82,7 @@ class MontageOptions:
         return replace(self,
                        reel_minutes=_clamp(self.reel_minutes, MIN_TARGET_MINUTES, MAX_TARGET_MINUTES),
                        max_cut=_clamp(self.max_cut, MIN_PIECE_SECONDS, MAX_PIECE_SECONDS),
-                       height=self.height if self.height in HEIGHTS else DEFAULT_HEIGHT)
+                       output_height=self.output_height if self.output_height in HEIGHTS else DEFAULT_HEIGHT)
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,23 @@ def subtract(ranges: Sequence[Range], used: Sequence[Range]) -> List[Range]:
                  for piece in ((start, min(end, used_start)), (max(start, used_end), end))
                  if piece[1] > piece[0]]
     return parts
+
+
+def trim_away(pieces: Sequence[MontagePiece], away: Sequence[Range]) -> List[MontagePiece]:
+    """Los trozos sin el menú, el mapa o la carga con que empiezan o acaban (`away`). El segundo del
+    golpe o del cartel (`peak`) siempre se queda; un trozo que está entero ahí, fuera."""
+    result = []
+    for p in pieces:
+        start, end = p.start, p.end
+        for a, b in sorted(away):
+            if a <= start < b and not start <= p.peak < b:
+                start = b
+        for a, b in sorted(away, reverse=True):
+            if a < end <= b:
+                end = max(a, p.peak + 1) if start <= p.peak < end else a
+        if end > start:
+            result.append(replace(p, start=start, end=end))
+    return result
 
 
 # --- lo que se enseña ------------------------------------------------------------------------
@@ -179,7 +201,7 @@ def named_pieces(pieces: Sequence[MontagePiece], chapters: Sequence[Tuple],
             current = [c for c in ordered if c[0] <= middle]
             if current and current[-1][1] == _NAMED_KINDS[piece.kind]:
                 title, icon = current[-1][2].strip(), current[-1][3]
-        icon = _FIXED_ICONS.get(piece.kind, icon) if not (piece.kind == "fallo" and title) else icon
+        icon = _FIXED_ICONS.get(piece.kind, icon) if not (piece.kind in ("fallo", "superada") and title) else icon
         named.append(replace(piece, title=title, icon=icon))
     return named
 
@@ -234,19 +256,59 @@ def chapters_from_description(text: str) -> str:
     return "\n".join(chapters)
 
 
+def split_shorts(pieces: Sequence[MontagePiece], limit: int = SHORT_LIMIT) -> List[List[MontagePiece]]:
+    """Los trozos repartidos, en orden, en los Shorts que hagan falta: los menos posibles y de duración
+    parecida. Un trozo solo se parte si no cabe en ninguno: en tramos seguidos, sin perder ni un
+    segundo de la pelea (YouTube no trata como Short un vídeo de más de 3 min)."""
+    chosen = [part for piece in included(pieces) for part in _cut_to_fit(piece, limit)]
+    if not chosen:
+        return []
+    low = max(p.duration for p in chosen)
+    fewest = len(_filled(chosen, max(low, limit)))
+    high = max(low, limit)
+    while low < high:                  # el tope más bajo con el que salen los mismos Shorts
+        middle = (low + high) // 2
+        if len(_filled(chosen, middle)) <= fewest:
+            high = middle
+        else:
+            low = middle + 1
+    return _filled(chosen, low)
+
+
+def _cut_to_fit(piece: MontagePiece, limit: int) -> List[MontagePiece]:
+    """El trozo tal cual si cabe; si no, en tramos seguidos de como mucho `limit` s, lo más
+    parecidos posible (200 s con 170 → 100 + 100, no 170 + 30)."""
+    if piece.duration <= limit or limit <= 0:
+        return [piece]
+    count = -(-piece.duration // limit)
+    edges = [piece.start + piece.duration * k // count for k in range(count + 1)]
+    return [replace(piece, start=a, end=b, peak=piece.peak if a <= piece.peak < b else -1)
+            for a, b in zip(edges, edges[1:])]
+
+
+def _filled(pieces: Sequence[MontagePiece], room: int) -> List[List[MontagePiece]]:
+    parts: List[List[MontagePiece]] = [[]]
+    for piece in pieces:
+        if parts[-1] and total_seconds(parts[-1]) + piece.duration > room:
+            parts.append([])
+        parts[-1].append(piece)
+    return parts
+
+
 def montage_kind_of(file_name: str) -> str:
-    """«SHORT_1_montaje_jefes.mp4» → «jefes» ("" si no es un montaje de la app)."""
+    """«SHORT_1_montaje_jefes.mp4» → «jefes»; «…_bajas_2.mp4» → «bajas» ("" si no es un montaje de la app)."""
     stem = file_name.rsplit(".", 1)[0]
     marker = "_montaje_"
     if marker not in stem or stem.endswith(".parcial"):
         return ""
-    kind = stem.rsplit(marker, 1)[1]
+    kind = re.sub(r"_\d+$", "", stem.rsplit(marker, 1)[1])
     return kind if kind in {k.value for k in MontageKind} else ""
 
 
-def montage_file_name(prefix: str, chapter: str, kind: MontageKind) -> str:
-    """SHORT_1_montaje_peleas.mp4: mismo prefijo y capítulo que los Shorts de ese vídeo."""
-    return f"{prefix}_{chapter}_montaje_{kind.value}.mp4"
+def montage_file_name(prefix: str, chapter: str, kind: MontageKind, part: int = 1) -> str:
+    """SHORT_1_montaje_peleas.mp4: mismo prefijo y capítulo que los Shorts de ese vídeo. `part`: si
+    son varios Shorts, el segundo es …_bajas_2.mp4."""
+    return f"{prefix}_{chapter}_montaje_{kind.value}{f'_{part}' if part > 1 else ''}.mp4"
 
 
 def _mmss(seconds: int) -> str:

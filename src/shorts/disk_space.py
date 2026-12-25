@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
-MB_PER_SECOND = 2.0        # Shorts de 1080×1920 a calidad máxima: ~13 Mbit/s (≈ 1,7 MB por segundo)
+MB_PER_SECOND = 9.0        # el resumen de Apex 76 a 1440p60: 72 Mbit/s (los Shorts, menos de la mitad)
 MARGIN_MB = 1024           # y algo de sobra: temporales de ffmpeg, la caché, el sistema
 GB = 1024 ** 3
 

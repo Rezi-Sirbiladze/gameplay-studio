@@ -11,14 +11,22 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen" if os.name != "nt" else "wi
 HAS_QT = importlib.util.find_spec("PySide6") is not None
 
 if HAS_QT:      # `ui/` importa Qt al cargarse
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QLabel
 
     from shorts_app.domain import Progress
+    from shorts_app.domain.plan_overview import PlanOverview, PlanRow
     from shorts_app.presenters.autopilot_presenter import LABELS, SHORTS, SUMMARY, UPLOAD, Step, StepState
     from shorts_app.ui import home_look, theme
     from shorts_app.ui.main_window import OPEN_SIZE, MainWindow
     from shorts_app.ui.widgets.home_page import HomePage
     from shorts_app.ui.widgets.pill_button import HERO_HEIGHT
+
+
+if HAS_QT:
+    _PLAN = PlanOverview((PlanRow("Vídeo completo", "Ya está en YouTube"),
+                          PlanRow("10 Shorts", "del mar 22 al jue 31 dic, 20:00", "uno al día"),
+                          PlanRow("Resumen", "dom 27 dic, 20:00")),
+                         details=("Lista: ninguna (escríbela en Configuración › Publicar)",))
 
 
 def _steps(**states):
@@ -100,12 +108,20 @@ class NarrowWindowTest(unittest.TestCase):
         home = self.window.home_page
         home.show_video("apex 75.mkv", "1:33:36  ·  57.0 GB")
         home.show_steps(_steps())
-        home.show_plan(["Vídeo completo «apex 75»: mar 5 ene, 20:00, con su miniatura",
-                        "Lista: ninguna (escríbela en Configuración › Publicar)",
-                        "Todo sin promoción de pago, sin contenido de IA y no es para niños."])
+        home.show_plan(_PLAN)
         self._settle()
         scroll = self.window._home_screen
         self.assertEqual((scroll.horizontalScrollBar().maximum(), scroll.verticalScrollBar().maximum()), (0, 0))
+
+    def test_the_plan_is_one_row_each_with_the_rest_in_the_help(self):
+        home = self.window.home_page
+        home.show_steps(_steps())
+        home.show_plan(_PLAN)
+        self._settle()
+        texts = [label.text() for label in home._plan.findChildren(QLabel) if label.isVisible() and label.text()]
+        self.assertEqual(texts, ["Qué se publica y cuándo", "Vídeo completo", "Ya está en YouTube", "10 Shorts",
+                                 "del mar 22 al jue 31 dic, 20:00\nuno al día", "Resumen", "dom 27 dic, 20:00"])
+        self.assertIn("Lista: ninguna", home._plan._help.toolTip())
 
     def test_low_window_scrolls_instead_of_squashing_the_buttons(self):
         home = self.window.home_page

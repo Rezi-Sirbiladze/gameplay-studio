@@ -14,7 +14,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from .chapters import Chapter, ChapterKind
 from .montage import Range
@@ -25,18 +25,27 @@ LOBBY_MIN = 30             # s de menús seguidos para ser la sala (equipar algo
 LOBBY_JOIN = 10            # s: dos menús a menos de esto son la misma espera (cargas entre pantallas)
 AFTER_RESULT = 60          # s: tras un resultado basta un menú corto (se busca partida desde ahí)
 BANNER_BEFORE, BANNER_AFTER = 5, 12     # s alrededor del final de la sala donde sale el cartel
+WAITING = 90               # s: la espera a los demás jugadores, con el cartel del modo puesto, también
+                           # parece un menú: si al final de la sala no hay cartel, se busca hasta aquí atrás
+SIGN_GONE = 30             # s sin leerse: el mismo cartel otra vez es que ha vuelto a salir…
+LOGO_AGAIN = 90            # …y si vuelve antes de esto casi siempre, es el logo del juego (carga dos veces
+LOGO_TIMES = 4             # por partida), no el modo. Con menos apariciones no se sabe
+SAME_START = 120           # s: el cartel del modo otra vez antes de esto es la misma partida
 BANNER_LETTERS = 4         # letras de una palabra del cartel (menos: ruido del lector)
 HUD_MENU = 0.5             # con el HUD a la vista más de este tanto, no es un menú: es una pelea con
                            # muchos avisos (Apex 75: 60 de 110 «menús»)…
 LONG_MENU = 90             # …salvo que dure esto: una sala con dibujos fijos parece HUD
 MIN_MATCHES = 2
+HUD_AT_START = 0.35        # en el cartel de inicio no se ve tu HUD: por encima de esto es media partida
+START_SECONDS = 4
 SPACE_SHARE = 0.3
 MATCH_ICON = "⚔️"
 MENU_ICON, MENU_TITLE = "", "Menú y preparación"
 
 _PLACE = re.compile(r"\b(?:placed|puesto|posicion|top|rank)\s*(?:n\S*\s*)?#?\s*(\d{1,3})\b")
 LOST = ("defeat", "derrota", "you lose", "has perdido", "ronda perdida")
-WON = ("victory", "victoria", "you win", "has ganado", "you are the champion", "you are the champions")
+WON = ("victory", "victoria", "you win", "has ganado", "you are the champion", "you are the champions",
+       "champion", "champions", "campeon", "campeones")
 
 
 @dataclass(frozen=True)
@@ -74,6 +83,10 @@ def match_results(readings: Sequence[Reading], join: int = 20) -> List[Result]:
     return results
 
 
+def won_seconds(results: Sequence[Result]) -> List[int]:
+    return [r.second for r in results if r.won]
+
+
 def lost_seconds(results: Sequence[Result]) -> List[int]:
     """Los resultados que son un fallo (perder o quedar por debajo del primero)."""
     return [r.second for r in results if not r.won]
@@ -92,32 +105,95 @@ def real_menus(menus: Sequence[Range], hud: Sequence[float], level: float) -> Li
     return kept
 
 
-def find_matches(menus: Sequence[Range], readings: Sequence[Reading]) -> List[Match]:
+def find_matches(menus: Sequence[Range], readings: Sequence[Reading], hud: Sequence[float] = ()) -> List[Match]:
     """Las partidas: un cartel grande legible justo al salir de la sala. Con menos de
-    `MIN_MATCHES` no es un vídeo por partidas ([])."""
+    `MIN_MATCHES` no es un vídeo por partidas ([]). `hud`: con él a la vista el «cartel» es un texto
+    del escenario a media partida (Apex 76: «ANYON» tras mirar a un compañero, «BENBO» en un botín)."""
     results = match_results(readings)
+    names = [(s, name) for s, text in sorted(readings) for name in [_banner(text)]
+             if name and not result_sign(text)]
+    logos = _logos(names)
+    names = [(s, name) for s, name in names if name not in logos]
     joined: List[List[int]] = []
     for a, b in sorted(menus):
         if joined and a - joined[-1][1] <= LOBBY_JOIN:
             joined[-1][1] = max(joined[-1][1], b)
         else:
             joined.append([a, b])
-    starts: List[Tuple[int, str]] = []
+    lobbies: List[List[Tuple[float, str]]] = []       # lo que se lee al acabar cada sala
+    waits: List[List[Tuple[float, str]]] = []         # y en lo último de la espera
     for a, b in joined:
         after_result = any(0 <= a - r.second <= AFTER_RESULT for r in results)
         if b - a < LOBBY_MIN and not after_result:
             continue
-        banner = [(s, name) for s, text in readings if b - BANNER_BEFORE <= s <= b + BANNER_AFTER
-                  for name in [_banner(text)] if name and not result_sign(text)]
-        if not banner:
-            continue
-        name = Counter(n for _, n in banner).most_common(1)[0][0]
-        starts.append((int(min(s for s, n in banner if n == name)), name))
+        lobbies.append([(s, n) for s, n in names if b - BANNER_BEFORE <= s <= b + BANNER_AFTER])
+        waits.append([(s, n) for s, n in names if max(a, b - WAITING) <= s <= b])
+    repeated = Counter(name for wait in waits for name in {n for _, n in wait})
+    for k, wait in enumerate(waits):
+        last = next((n for _, n in reversed(wait) if repeated[n] > 1), None)
+        if last and last not in {n for _, n in lobbies[k]} and not any(repeated[n] > 1 for _, n in lobbies[k]):
+            lobbies[k] = [(s, n) for s, n in wait if n == last]
+    lobbies = [banner for banner in lobbies if banner]
+    # El modo se repite de una partida a otra; un letrero del mapa, no (Apex 76: «Hammond»).
+    shared = Counter(name for banner in lobbies for name in {n for _, n in banner})
+    starts: List[Tuple[int, str]] = []
+    for banner in lobbies:
+        own = Counter(n for _, n in banner)
+        name = max(own, key=lambda n: (shared[n], own[n]))
+        start = int(min(s for s, n in banner if n == name))
+        if not _playing(hud, start):
+            starts.append((start, name))
     if len(starts) < MIN_MATCHES or not results:
         return []
+    starts = _with_quick_starts(starts, names, {n for n, times in shared.items() if times > 1}, hud)
     ends = [s for s, _ in starts[1:]] + [10 ** 9]
     return [Match(start, name, "", next((r for r in reversed(results) if start < r.second < end), None))
             for (start, name), end in zip(starts, ends)]
+
+
+def _logos(names: Sequence[Tuple[float, str]]) -> Set[str]:
+    """El logo del juego: sale en cada carga, dos veces por partida con poco rato entre ellas. El cartel
+    del modo, una. Apex 77: tres partidas se llamaban «Apex · Legends»."""
+    times: Dict[str, List[List[float]]] = {}
+    for second, name in names:
+        seen = times.setdefault(name, [])
+        if seen and second - seen[-1][1] <= SIGN_GONE:
+            seen[-1][1] = second
+        else:
+            seen.append([second, second])
+    logos = set()
+    for name, seen in times.items():
+        near = [b[0] - a[1] <= LOGO_AGAIN for a, b in zip(seen, seen[1:])]
+        paired = sum(before or after for before, after in zip([False, *near], [*near, False]))
+        if len(seen) >= LOGO_TIMES and paired * 2 > len(seen):
+            logos.add(name)
+    return logos
+
+
+def _with_quick_starts(starts: Sequence[Tuple[int, str]], names: Sequence[Tuple[float, str]], modes: Set[str],
+                       hud: Sequence[float]) -> List[Tuple[int, str]]:
+    """También las partidas a las que se entra casi sin pasar por la sala (caes y te vas a otra; Apex 77,
+    25:03): el cartel de un modo ya visto, sin tu HUD y lejos de otro comienzo."""
+    found = list(starts)
+    if hud:
+        for second, name in names:
+            start = int(second)
+            if name in modes and not _playing(hud, start) and all(abs(start - s) > SAME_START for s, _ in found):
+                found.append((start, name))
+    return sorted(found)
+
+
+def _playing(hud: Sequence[float], start: int) -> bool:
+    near = sorted(hud[start:start + START_SECONDS])
+    return bool(near) and near[len(near) // 2] >= HUD_AT_START
+
+
+def same_spelling(names: Sequence[str]) -> List[str]:
+    """El mismo mapa escrito siempre igual: «World'sedge» → «World's Edge» (la forma más repetida y,
+    a igualdad, la que tiene más espacios)."""
+    forms = Counter(names)
+    key = lambda name: name.replace(" ", "").lower()
+    return [max((f for f in forms if key(f) == key(name)), key=lambda f: (forms[f], f.count(" "))) for name in names]
 
 
 def is_match_video(chapters: Sequence[Chapter]) -> bool:

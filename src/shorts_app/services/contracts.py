@@ -11,6 +11,7 @@ from ..domain.boss_names import TextLine
 from ..domain.chapters import VideoChapters
 from ..domain.long_thumbnail import ThumbnailPlan
 from ..domain.matches import Match
+from ..domain.missions import Mission
 from ..domain.montage import MontageOptions, MontagePiece
 from ..domain.zone_names import ZoneEvent
 from ..domain.publishing import ExistingVideo, PlaylistTarget, PublishDraft, ScheduledVideo, UploadItem, UploadRecord
@@ -87,11 +88,14 @@ class MontageSource(ABC):
     def pieces(self, video: Path, output_dir: Optional[Path], options: MontageOptions,
                chapters: Sequence[int] = (), deaths: Sequence[int] = (),
                menus: Sequence[Tuple[int, int]] = (), notices: Sequence[int] = (),
-               results: Sequence[int] = ()) -> Optional[List[MontagePiece]]:
+               results: Sequence[int] = (), wins: Sequence[int] = (), passes: Sequence[int] = (),
+               skipped: Sequence[Tuple[int, int]] = ()) -> Optional[List[MontagePiece]]:
         """`chapters`: dónde empieza cada capítulo; el resumen los usa como actos.
         `deaths`: los carteles de muerte o fallo; el resumen los pone en su acto.
         `notices`: los avisos de misión; el resumen enseña cada uno unos segundos.
-        `results`: los de `deaths` que son perder una partida (el golpe fue antes)."""
+        `results`: los de `deaths` que son perder una partida (el golpe fue antes).
+        `wins`: las partidas ganadas; el resumen enseña cómo acaba cada una.
+        `passes`: los carteles de misión superada, igual. `skipped`: lo que el resumen no enseña."""
 
 
 class ShortOriginals(ABC):
@@ -163,6 +167,10 @@ class EnemyReader(NameReader):
     """Contra quién se lucha en un Short de acción."""
 
 
+class ReadingStopped(Exception):
+    """La lectura se paró a petición (`ZoneNameReader.stop`): no hay resultado que guardar."""
+
+
 class ZoneNameReader(ABC):
     """Carteles de zona («Necrópolis de Limgrave») que salen en los tramos de explorar.
 
@@ -177,6 +185,9 @@ class ZoneNameReader(ABC):
     def read(self, video: Path, output_dir: Optional[Path], chapters: VideoChapters,
              force: bool = False) -> List[ZoneEvent]:
         """`force`: leer otra vez aunque ya se hiciera (lo pide el usuario con el botón)."""
+
+    def stop(self) -> None:
+        """Deja la lectura en marcha (ya no hace falta): `read` acaba con `ReadingStopped`."""
 
     def notices(self, video: Path) -> List[int]:
         """Segundos de los avisos de misión ya leídos de este vídeo ([] si aún no se leyó)."""
@@ -265,6 +276,38 @@ class DeathReader(ABC):
     def results(self, video: Path) -> List[int]:
         """De lo de `known`, lo que es perder una partida: el golpe fue unos segundos antes."""
         return []
+
+    def wins(self, video: Path) -> List[int]:
+        """Los carteles de haber ganado una partida (rápido; [] si aún no se ha buscado)."""
+        return []
+
+
+class MissionReader(ABC):
+    """Las misiones de un vídeo (título entre comillas al empezarlas). Todo es rápido menos `read`;
+    listas vacías si aún no se han buscado los carteles o el juego no los pone así."""
+
+    @abstractmethod
+    def ready(self, video: Path) -> bool:
+        """¿Está ya todo leído? (`read` no haría nada)."""
+
+    @abstractmethod
+    def read(self, video: Path) -> None:
+        """Busca dónde se supera cada una (lento: fuera del hilo de la UI)."""
+
+    @abstractmethod
+    def missions(self, video: Path) -> List[Mission]: ...
+
+    @abstractmethod
+    def fails(self, video: Path) -> List[int]:
+        """Fallos cuyo cartel no se leyó pero delata el reintento."""
+
+    @abstractmethod
+    def passes(self, video: Path) -> List[int]:
+        """Segundos del cartel de misión superada."""
+
+    @abstractmethod
+    def skipped(self, video: Path) -> List[Tuple[int, int]]:
+        """Lo que se empezó y se dejó enseguida (p. ej. cargar otra partida por error)."""
 
 
 class MatchReader(ABC):

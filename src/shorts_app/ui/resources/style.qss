@@ -332,7 +332,9 @@ QLabel#wordmark {
 
 QLabel#homeStage, QLabel#homeOutcome { font-size: 12pt; font-weight: 500; }
 QLabel#homePlanTitle { font-weight: 600; font-size: 11pt; }
-QLabel#homePlan { font-size: 11pt; }
+QLabel#homePlan, QLabel#homePlanWhat { font-size: 11pt; }
+QLabel#homePlanWhat { font-weight: 600; }
+QFrame#homePlanRule { background: @GLASS_LINE@; border: none; }
 
 /* Sobre el color de la pantalla: translúcido, para que lo tiña. */
 QLineEdit#homeLink {

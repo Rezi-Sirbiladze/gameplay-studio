@@ -35,6 +35,7 @@ class Tone(str, Enum):
     ON_BLOCK = "ON_BLOCK"
     GLASS = "GLASS"                      # translúcidos sobre el color de inicio, para que los tiña
     GLASS_HOVER = "GLASS_HOVER"
+    GLASS_LINE = "GLASS_LINE"
     VOLUME = "VOLUME"                    # barras de volumen de la línea de tiempo
     # Tipo de momento (tramos de la línea de tiempo y columna «Tipo» de las listas).
     KIND_BOSS = "KIND_BOSS"
@@ -57,7 +58,7 @@ LIGHT: Dict[Tone, str] = {
     Tone.BUTTON_HOVER: "#262625", Tone.ON_BUTTON_HOVER: "#ffb3e6", Tone.BUTTON_DOWN: "#000000",
     Tone.PROPOSAL: "#12724f", Tone.WARNING: "#b3341c",
     Tone.BLOCK: "#262625", Tone.ON_BLOCK: "#f6f5f2",
-    Tone.GLASS: "#96ffffff", Tone.GLASS_HOVER: "#6effffff",          # #AARRGGBB
+    Tone.GLASS: "#96ffffff", Tone.GLASS_HOVER: "#6effffff", Tone.GLASS_LINE: "#38262625",          # #AARRGGBB
     Tone.VOLUME: "#b9b6ae",
     Tone.KIND_BOSS: "#c8283c", Tone.KIND_CINEMATIC: "#7440cf", Tone.KIND_DIALOGUE: "#1f63c7",
     Tone.KIND_EXPLORE: "#12724f",
@@ -73,7 +74,7 @@ DARK: Dict[Tone, str] = {
     Tone.BUTTON_HOVER: "#ffb3e6", Tone.ON_BUTTON_HOVER: "#1c1b1a", Tone.BUTTON_DOWN: "#ff8fd9",
     Tone.PROPOSAL: "#5bd3a4", Tone.WARNING: "#ff8d76",
     Tone.BLOCK: "#2b2a28", Tone.ON_BLOCK: "#edeae3",
-    Tone.GLASS: "#24ffffff", Tone.GLASS_HOVER: "#24ffffff",
+    Tone.GLASS: "#24ffffff", Tone.GLASS_HOVER: "#24ffffff", Tone.GLASS_LINE: "#38edeae3",
     Tone.VOLUME: "#6d6a63",
     Tone.KIND_BOSS: "#ff6b7d", Tone.KIND_CINEMATIC: "#b693ff", Tone.KIND_DIALOGUE: "#74abff",
     Tone.KIND_EXPLORE: "#5bd3a4",

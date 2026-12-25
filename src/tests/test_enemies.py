@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from shorts_app.domain.boss_names import TextLine
-from shorts_app.domain.chapters import Chapter, VideoChapters
+from shorts_app.domain.chapters import Chapter, ChapterKind, VideoChapters
 from shorts_app.domain.enemies import clean_enemy, floating_names, rank_enemies
 from shorts_app.domain.matches import MATCH_ICON, is_match_video
 from shorts_app.domain.publishing import PublishDraft, build_plan, propose_short_titles
@@ -153,6 +153,21 @@ class PresenterTest(unittest.TestCase):
         # solo el de acción; en partidas en línea ni se lee (sería un apodo y lleva minutos)
         self.assertEqual(reader.calls, [(Path("w 11.mkv"), 300, 330)] if read else [])
         return [r.title for r in view.rows[1:]]
+
+    def test_action_shorts_get_a_one_word_mission(self):
+        """Publicar le pasa a los títulos las misiones leídas en sus carteles."""
+        from types import SimpleNamespace
+        view = _FakeView()
+        presenter = PublishPresenter(
+            view, _FakeAccount(), _SyncTasks(), _MemoryDrafts(), _MemoryRegistry(), _FakeRunner(), _FakeJobs(),
+            shorts_reader=lambda output, video: [_short("a1.mp4", "accion", 300)],
+            chapters=lambda: VideoChapters(2000, (Chapter(0, "🎬", "Decoy", ChapterKind.CINEMATIC),)),
+            schedule=SCHEDULE, clock=lambda: NOW, shell=_FakeShell(), thumbnails=_FakeThumbnails(),
+            missions=SimpleNamespace(missions=lambda video: [SimpleNamespace(name="Decoy")]))
+        presenter.start()
+        presenter.on_context_changed(Path("gta3 10.mkv"), Path("salida"))
+        presenter.on_long_title_changed(" · GTA III #10")
+        self.assertEqual([r.title for r in view.rows[1:]], ["Decoy · GTA III #10"])
 
     def test_action_shorts_get_the_enemy(self):
         self.assertEqual(self._titles(CHAPTERS), ["The Witcher #11 1", "Fleder · The Witcher #11"])

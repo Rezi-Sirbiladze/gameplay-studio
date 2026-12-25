@@ -678,7 +678,7 @@ class PublishPresenterTest(unittest.TestCase):
         self.view.confirm_answer = False
         self.presenter.on_upload()
         self.assertEqual(self.runner.jobs, [])
-        self.assertIn("2 Shorts, uno al día del mar 22 dic, 20:00 al mié 23 dic, 20:00", self.view.questions[-1])
+        self.assertIn("2 Shorts: mar 22 y mié 23 dic, 20:00", self.view.questions[-1])
         self.view.confirm_answer = True
         self.presenter.on_upload()
         self.assertEqual(len(self.runner.jobs), 1)
@@ -735,7 +735,7 @@ class PublishPresenterTest(unittest.TestCase):
         self.assertEqual(self.view.can_upload, (True, "Subir y programar 2 vídeos"))
         self.presenter.on_upload()
         self.assertTrue(all(i.kind == UploadKind.SHORT for i in self.jobs.plans[0]))
-        self.assertIn("ya está en YouTube", self.view.questions[-1])
+        self.assertIn("Ya está en YouTube", self.view.questions[-1])
 
     def test_one_button_uploads_without_asking(self):
         """Botón único de inicio: «al terminar sube todo» (Rezi), sin la pregunta de antes."""

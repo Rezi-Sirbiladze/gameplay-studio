@@ -26,6 +26,7 @@ from .services.background import QtBackgroundTasks
 from .services.boss_name_reader import CachedBossNameReader, OcrBossNameReader
 from .services.death_reader import CachedDeathReader, OcrDeathReader
 from .services.match_reader import OcrMatchReader
+from .services.mission_reader import OcrMissionReader
 from .services.zone_name_reader import CachedZoneNameReader, OcrZoneNameReader
 from .services.engine_process import QProcessShortsRunner
 from .services.preferences import (JsonChapterStore, JsonPinStore, JsonPreferencesStore, JsonPublishDraftStore,
@@ -156,6 +157,7 @@ def build_app(data_dir: Path) -> App:
         suggestions=CachedSignalsSuggestionProvider(deaths_reader),
     )
     zones = CachedZoneNameReader(OcrZoneNameReader(recognizer), data_dir / "capitulos" / "zonas_leidas.json")
+    missions = OcrMissionReader(recognizer, deaths_reader, data_dir / "capitulos" / "misiones.json")
     chapters = ChaptersPresenter(
         view=window.chapters_page,
         detector=SignalsChapterDetector(),
@@ -165,6 +167,7 @@ def build_app(data_dir: Path) -> App:
         tasks=QtBackgroundTasks(),
         zones=zones,
         matches=OcrMatchReader(recognizer, deaths_reader, data_dir / "capitulos" / "partidas.json"),
+        missions=missions,
     )
     uploads = JsonUploadRegistry(data_dir / UPLOADS_DIR / REGISTRY_FILE)
     publish = PublishPresenter(
@@ -188,6 +191,7 @@ def build_app(data_dir: Path) -> App:
         summary_covers=QtSummaryThumbnailMaker(),
         preferences=preferences,
         montages_reader=read_montages,
+        missions=missions,
     )
     montage = MontagePresenter(
         view=tee(window.montage_page),
@@ -202,7 +206,9 @@ def build_app(data_dir: Path) -> App:
         deaths=deaths_reader,
         tasks=QtBackgroundTasks(),
         notices=zones.notices,              # los avisos de misión ya leídos, unos segundos en el resumen
+        when_chapters_ready=chapters.when_matches_known,
         on_scanned=chapters.on_signs_found,    # juego en línea: los capítulos son las partidas
+        missions=missions,
     )
 
     def after_edit(clip: Path) -> None:   # las listas y Publicar leen el informe ya cambiado

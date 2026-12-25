@@ -140,7 +140,8 @@ class DropZoneMotionTest(unittest.TestCase):
         zone._swell.valueChanged.connect(seen.append)
         zone.set_dragging(True)
         QTest.qWait(700)
-        self.assertGreater(len([v for v in seen if 0 < v < 1]), 3)
+        steps = [v for v in seen if v not in (0.0, 1.0)]     # OutBack se pasa de 1: también son pasos
+        self.assertGreater(len(steps), 3)
         self.assertEqual(zone._swell.value, 1.0)
         zone.close()
 

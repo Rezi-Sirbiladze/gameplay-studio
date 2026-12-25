@@ -36,7 +36,10 @@ class RapidOcrRecognizer(TextRecognizer):
     def read(self, image: Path) -> List[TextLine]:
         engine = self._get_engine()
         with self._lock:     # de uno en uno: lo usan a la vez los capítulos y Publicar
-            result, _ = engine(str(image))
+            try:             # sin el que endereza texto boca abajo: le daba la vuelta a letras de adorno
+                result, _ = engine(str(image), use_det=True, use_cls=False, use_rec=True)
+            except TypeError:            # versión sin esas opciones
+                result, _ = engine(str(image))
         lines = []
         for box, text, confidence in result or []:
             xs, ys = [point[0] for point in box], [point[1] for point in box]

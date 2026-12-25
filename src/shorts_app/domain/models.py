@@ -125,7 +125,7 @@ class MontageRequest:
     output_dir: Path
     file_name: str                     # p. ej. SHORT_1_montaje_peleas.mp4
     pieces: Tuple["MontagePiece", ...]    # en orden (con su tipo, nombre y golpe)
-    height: int = 1080                 # 1080 o 1440 (el ancho sale de 16:9)
+    height: int = 0                    # 0 = el del original (el ancho sale de 16:9)
     encoder: str = "auto"
     style: str = ""                    # peleas | jefes | historia: transiciones y efectos ("" = solo unir)
 

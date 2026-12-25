@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import struct
 import tempfile
+import threading
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -23,7 +24,7 @@ from ..domain.chapters import VideoChapters
 from ..domain.notices import MissionEvent, loading_zones, mission_events, parse_notice, tidy_missions
 from ..domain.zone_names import (LOADING, MAX_BOXES, MISSION, BoxMemory, Sighting, ZoneEvent, classify_events,
                                  has_title_box, opening_ranges, scan_ranges, title_lines, zone_events)
-from .contracts import TextRecognizer, ZoneNameReader
+from .contracts import ReadingStopped, TextRecognizer, ZoneNameReader
 from .json_cache import JsonCache, file_identity
 from .chapter_detector import cinematic_openings
 from .signals_lookup import find_signals
@@ -42,15 +43,20 @@ class OcrZoneNameReader(ZoneNameReader):
     def __init__(self, recognizer: Optional[TextRecognizer], ffmpeg: Optional[FFmpeg] = None) -> None:
         self._recognizer = recognizer
         self._ffmpeg = ffmpeg or FFmpeg()
+        self._stopped = threading.Event()
 
     @property
     def available(self) -> bool:
         return self._recognizer is not None
 
+    def stop(self) -> None:
+        self._stopped.set()
+
     def read(self, video: Path, output_dir: Optional[Path], chapters: VideoChapters,
              force: bool = False) -> List[ZoneEvent]:
         if self._recognizer is None:
             return []
+        self._stopped.clear()
         found = find_signals(video, output_dir)
         brightness = found[0].brightness if found else []
         openings = cinematic_openings(found[0]) if found else []
@@ -108,6 +114,7 @@ class OcrZoneNameReader(ZoneNameReader):
         """Lee las cajas pequeñas (avisos, nombres de la pantalla de carga) y las apunta en `small`.
         Todas, no solo las nuevas: un aviso que sustituye a otro en el mismo sitio parece fijo.
         Leer solo el recorte cuesta ~10 ms por caja."""
+        self._check_stopped()
         width, height = png_size(image)
         tall = notices.tall(boxes, width, height)
         if tall and len(boxes) <= MAX_BOXES:      # con muchas cajas es un menú
@@ -119,6 +126,7 @@ class OcrZoneNameReader(ZoneNameReader):
         """`memory` None: el principio de una cinemática, donde no hay HUD; un título que se
         queda quieto unos segundos no se toma por HUD fijo. `notices`: memoria de los textos
         pequeños; los nuevos se leen (solo su recorte, rápido) y se apuntan en `small`."""
+        self._check_stopped()
         width, height = png_size(image)
         boxes = self._recognizer.locate(image)
         if notices is not None and small is not None:
@@ -127,6 +135,10 @@ class OcrZoneNameReader(ZoneNameReader):
             return []
         return [Sighting(second, line.text, line.confidence)
                 for line in title_lines(self._recognizer.read(image), width, height)]
+
+    def _check_stopped(self) -> None:
+        if self._stopped.is_set():
+            raise ReadingStopped()
 
 
 def _gaps(ranges: List[Tuple[int, int]], duration: int) -> List[Tuple[int, int]]:
@@ -166,6 +178,9 @@ class CachedZoneNameReader(ZoneNameReader):
     @property
     def available(self) -> bool:
         return self._inner.available
+
+    def stop(self) -> None:
+        self._inner.stop()
 
     def read(self, video: Path, output_dir: Optional[Path], chapters: VideoChapters,
              force: bool = False) -> List[ZoneEvent]:

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from shorts_app.domain.chapters import VideoChapters
-from shorts_app.domain.plan_overview import describe_plan
+from shorts_app.domain.plan_overview import PlanRow, plan_overview
 from shorts_app.domain.publishing import (ExistingVideo, LongSource, LongTiming, PublishDraft, ShortCandidate, UploadKind, build_plan, clamp_per_day, day_loads,
                                           short_slots)
 from shorts_app.presenters import PublishPresenter
@@ -38,7 +38,9 @@ class DayLoadsTest(unittest.TestCase):
         self.assertEqual(day_loads(1, 3), [1])
         self.assertEqual(day_loads(0, 3), [])
         self.assertEqual(day_loads(5, 1), [1] * 5)
-        self.assertEqual(day_loads(8, 6), [8])
+        self.assertEqual(day_loads(8, 6), [4, 4])             # nunca más de uno de más en un día
+        self.assertEqual(day_loads(7, 5), [4, 3])             # eran [7]: Shorts a las 2:00 y las 5:00
+        self.assertEqual(day_loads(4, 3), [4])
         self.assertEqual(day_loads(8, 6, most=7), [4, 4])     # 8 a las 20:00 cada 3 h: el 1.º, el día antes
 
     def test_six_a_day_never_spill_into_the_day_before(self):
@@ -77,6 +79,13 @@ class SlotsTest(unittest.TestCase):
         # Antes del primer hueco: el día entero.
         self.assertEqual(short_slots(DAY, 3, THREE, not_before=_at(21, 20)), THREE.day_slots(DAY, 3))
 
+    def test_extra_short_never_before_the_long_video(self):
+        """4 a 3 al día van el mismo día (14:00 a 20:00 y uno a las 11:00), pero el vídeo sale a las 13:00."""
+        long_at = datetime(2026, 12, 22, 13, 0, tzinfo=MADRID)
+        slots = short_slots(DAY, 4, THREE, not_before=long_at)
+        self.assertTrue(all(slot >= long_at for slot in slots))
+        self.assertEqual(slots, [_at(22, 14), _at(22, 17), _at(22, 20), _at(23, 20)])
+
 
 class PlanTest(unittest.TestCase):
     def _plan(self, draft: PublishDraft, count: int = 10, **kwargs):
@@ -110,9 +119,8 @@ class PlanTest(unittest.TestCase):
 
     def test_overview_says_how_many_each_day(self):
         items = self._plan(PublishDraft(long_title="NTE #2"))
-        lines = describe_plan(items, THREE)
-        self.assertTrue(any(l.startswith("10 Shorts en 3 días (4 + 3 + 3), del mar 22 dic, 11:00 al jue 24 dic, 20:00")
-                            for l in lines), lines)
+        self.assertIn(PlanRow("10 Shorts", "del mar 22 al jue 24 dic", "3 o 4 al día"),
+                      plan_overview(items, THREE).rows)
 
 
 class _MemoryPrefs(PreferencesStore):

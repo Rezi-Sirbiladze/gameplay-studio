@@ -137,6 +137,13 @@ class DetectionSettings:
                                            # `cinematic_min_duration` s y con la imagen viva (mediana
                                            # de `scene` ≥ el 3.º: un menú está quieto). En gta3 9:
                                            # jugando ~0,9; cinemáticas 0,03-0,07; menú 0,013 de cambio.
+    cinematic_silence_db: float = -60.0    # …y sin ser una pausa: el juego en pausa (el mapa, gta3 10 a
+                                           # 55:36) deja el sonido a cero (mediana -90; cinemáticas -29
+                                           # a -47)…
+    cinematic_frozen: int = 4              # …ni un menú: estos s seguidos con TODA la imagen fija.
+    cinematic_frozen_edges: float = 0.95   # (bordes fijos ≥ esto y sin cambio: menú de gta3 10 a 35:32)
+    away_silence_db: float = -55.0         # Fuera del juego (mapa, «¿reintentar?», carga): un rato sin HUD con
+                                           # algún segundo así de callado (gta3 10: de -59 a -90).
     dialogue_ui_min: float = 0.11          # Conversación in-engine: la esquina con botones fijos
                                            # (`corner_ui`) tiene al menos esto. Medido en `nte 1`
                                            # (mediana por clip): conversaciones 0,116-0,166;
@@ -155,6 +162,21 @@ class DetectionSettings:
 
 
 @dataclass(frozen=True)
+class Zone:
+    """Una parte de la imagen: ancho, alto y dónde empieza (fracciones, 0-1)."""
+
+    width: float
+    height: float
+    left: float
+    top: float
+
+    @property
+    def crop(self) -> str:
+        """La expresión de `crop` de ffmpeg."""
+        return f"iw*{self.width:g}:ih*{self.height:g}:iw*{self.left:g}:ih*{self.top:g}"
+
+
+@dataclass(frozen=True)
 class KillSettings:
     """Cómo se leen en pantalla tus bajas (ver `analysis.kill_reader`)."""
 
@@ -163,7 +185,10 @@ class KillSettings:
     probe_blocks: int = 8                  # Primero los de más disparos: sin una baja ahí, no se sigue.
     every: float = 2.0                     # Un fotograma cada tanto: el aviso dura 3-4 s.
     width: int = 1280                      # Ancho al que se lee: el aviso mide un 2,5 % del alto.
-    crop: str = "iw/2:ih*0.36:iw/4:ih*0.49"   # La franja central baja: ahí sale en todos los que lo ponen.
+    center: Zone = Zone(0.5, 0.36, 0.25, 0.49)       # La franja central baja: ahí salen los avisos.
+    feed: Zone = Zone(0.3125, 0.17, 0.6875, 0.075)   # Arriba a la derecha, el registro de bajas...
+    ammo: Zone = Zone(0.1875, 0.17, 0.8125, 0.83)    # ...y abajo a la derecha, las balas. Las dos van en
+                                           # una fila bajo la franja: juntas, igual de anchas que ella.
     workers: int = 5
     burst_shots: int = 3                   # Sin ráfagas de disparos (segundos con estos golpes secos)...
     min_bursts: int = 10                   # ...al menos estas en todo el vídeo, no hay bajas que leer.
@@ -239,6 +264,10 @@ class ScoringSettings:
                                            # sentido, no hay acción»: andar, la taberna; las otras dos
                                            # eran las peleas). Sin peleas en el vídeo, no se pide.
     fight_same: int = 30                   # Ratos de pelea a menos de esto (s): la misma pelea, un Short.
+    action_window: int = 900               # Sin peleas ni bajas que lo digan, la acción se elige por el
+    action_per_window: int = 2             # ruido: como mucho estos Shorts en este rato (s). En gta3 10,
+                                           # 6 de 7 eran intentos de la misma misión, casi iguales. Uno
+                                           # en el que reaccionas mucho (`fight_free_words`) no cuenta.
     fight_free_words: int = 3              # ...salvo que te oigas reaccionar mucho en él (GTA: el
                                            # backflip). Witcher: los rechazados tenían 1 exclamación.
     # Puntuación de cinemáticas y diálogos (0-1): cuál se entiende mejor suelto en un Short.
@@ -277,12 +306,13 @@ class RenderSettings:
                                            # Rezi (18 dic): en GTA 3 los personajes hablan en los
                                            # laterales y el recorte enseñaba un hombro y medio subtítulo.
     zoom: float = 1.0                      # Solo blur: 1.0 = vídeo entero; >1 acerca y recorta laterales.
-    crf: int = 20                          # Calidad x264 (menor = mejor).
+    crf: int = 17                          # Calidad x264 (menor = mejor).
     preset: str = "veryfast"
     encoder: str = "auto"                  # "auto" (GPU si la hay, si no libx264), "libx264",
                                            # "h264_nvenc", "h264_qsv" o "h264_amf".
-    gpu_quality: int = 26                  # Calidad de los codificadores de GPU (menor = mejor).
-                                           # NVENC con cq 21 daba 20 Mb/s, 2,4 veces x264 crf 20.
+    gpu_quality: int = 19                  # Calidad de los codificadores de GPU (menor = mejor). Rezi
+                                           # (23 dic): «la calidad quiero el original o casi»; con 26 se
+                                           # perdían las texturas (muros, suelo).
     hwaccel_decode: Optional[bool] = None  # Decodificar el original con la GPU al recortar.
                                            # None = solo si se codifica con la CPU: con x264
                                            # libera CPU (14 → 11 s), pero con NVENC y 3 a la

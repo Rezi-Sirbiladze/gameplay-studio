@@ -146,7 +146,7 @@ class PublishCoverTest(unittest.TestCase):
         long_item = self.jobs.plans[0][0]
         self.assertEqual((long_item.kind, long_item.thumbnail), (UploadKind.LONG, cover))
         self.assertTrue(all(i.thumbnail is None for i in self.jobs.plans[0][1:]))
-        self.assertIn("«nte 13»: mar 22 dic, 20:00, con su miniatura", self.view.questions[-1])
+        self.assertIn("Con miniatura: vídeo completo, Shorts", self.view.questions[-1])
 
     def test_a_new_boss_name_makes_it_again_and_it_can_be_left_out(self):
         self.chapters = VideoChapters(2000, CHAPTERS[:1])           # sin el capítulo del jefe
@@ -232,6 +232,16 @@ class MissionTitleAndSharpnessTest(unittest.TestCase):
         self.assertEqual(mission_name([Chapter(100, "🎬", "Grand Theft Aero", ChapterKind.CINEMATIC)], 200),
                          "Grand Theft Aero")
 
+    def test_a_one_word_mission_counts_if_it_was_read_on_its_sign(self):
+        """GTA 3 #10 (25 dic): los Shorts de «Decoy» salieron «GTA III #10 5», «… 6»…"""
+        from shorts_app.domain.chapters import Chapter, ChapterKind
+        from shorts_app.domain.publishing import propose_short_titles
+        chapters = [Chapter(0, "🎬", "Decoy", ChapterKind.CINEMATIC)]
+        shorts = [ShortCandidate(Path("a.mp4"), "accion", 10, 40), ShortCandidate(Path("b.mp4"), "accion", 60, 90)]
+        self.assertEqual(propose_short_titles("GTA III #10", shorts, chapters, missions=["Decoy"]),
+                         {"a.mp4": "Decoy (1) · GTA III #10", "b.mp4": "Decoy (2) · GTA III #10"})
+        self.assertEqual(propose_short_titles("GTA III #10", shorts, chapters)["a.mp4"], "GTA III #10 1")
+
     @unittest.skipUnless(importlib.util.find_spec("PySide6"), "sin PySide6")
     def test_a_moved_frame_is_less_sharp(self):
         from PySide6.QtGui import QImage
@@ -249,13 +259,13 @@ class RepeatedMomentTest(unittest.TestCase):
     """gta3 9 (19 dic): un pin en el backflip, que ya tenía su Short."""
 
     def test_pin_on_an_existing_short_is_flagged(self):
-        from shorts_app.domain.plan_overview import PlanContext, describe_plan
+        from shorts_app.domain.plan_overview import PlanContext, plan_overview
         from shorts_app.domain.publishing import repeated_moments
         shorts = [ShortCandidate(Path("accion03.mp4"), "accion", 1597, 1624),
                   ShortCandidate(Path("pin02.mp4"), "pin", 1592, 1625),
                   ShortCandidate(Path("pin01.mp4"), "pin", 1027, 1066)]
         self.assertEqual(repeated_moments(shorts), [("accion03.mp4", "pin02.mp4")])
         self.assertEqual(repeated_moments(shorts[::2]), [])
-        lines = describe_plan([UploadItem(Path("a.mp4"), UploadKind.SHORT, "t")], SCHEDULE,
-                              PlanContext(repeated=(("accion03.mp4", "pin02.mp4"),)))
-        self.assertTrue(any("mismo momento" in line for line in lines))
+        plan = plan_overview([UploadItem(Path("a.mp4"), UploadKind.SHORT, "t")], SCHEDULE,
+                             PlanContext(repeated=(("accion03.mp4", "pin02.mp4"),)))
+        self.assertTrue(any("mismo momento" in line for line in plan.warnings))

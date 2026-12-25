@@ -14,12 +14,13 @@ from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QEasingCurve, QPointF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QPainter, QPaintEvent, QPixmap, QResizeEvent
-from PySide6.QtWidgets import (QBoxLayout, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QVBoxLayout, QWidget)
 
 from shorts.config import VIDEO_EXTENSIONS
 
 from ...domain import Progress
+from ...domain.plan_overview import PlanOverview
 from ...presenters.autopilot_presenter import Step
 from ..home_look import EMPTY, RUNNING, HomeLook, idle_look, running_step
 from ..theme import APP_NAME, color, title_font
@@ -27,6 +28,7 @@ from .common import ElidedLabel, icon_button
 from .drop_zone import DropZone
 from .motion import animations_enabled
 from .pill_button import PillButton
+from .plan_list import PlanList
 from .step_strip import StepStrip
 from .theme_button import ThemeButton
 
@@ -128,9 +130,8 @@ class HomePage(QWidget):
             self._stage.setVisible(False)
         self._refresh_look()
 
-    def show_plan(self, lines: List[str]) -> None:
-        self._plan.setText("\n".join(lines))
-        self._plan_box.setVisible(bool(lines))
+    def show_plan(self, plan: Optional[PlanOverview]) -> None:
+        self._plan.show_plan(plan)
 
     def show_error(self, message: str) -> None:
         QMessageBox.warning(self, APP_NAME, message)
@@ -231,10 +232,7 @@ class HomePage(QWidget):
         self._hero.setHorizontalSpacing(_MARGIN if wide else 0)
         self._hero.setVerticalSpacing(16 if wide else _GAP_NARROW)
 
-        self._plan_row.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
-        self._plan_row.setSpacing(_MARGIN if wide else 4)
-        for index, stretch in enumerate((9, 11) if wide else (0, 0)):
-            self._plan_row.setStretch(index, stretch)
+        self._plan.set_wide(wide, _MARGIN if wide else 8)
         for index in range(self._buttons.count() - 1):          # el último es el hueco de la derecha
             self._buttons.setStretch(index, 0 if wide else 1)   # estrecha: a todo lo ancho
         self._buttons.setStretch(self._buttons.count() - 1, 1 if wide else 0)
@@ -283,10 +281,7 @@ class HomePage(QWidget):
         self._open.setVisible(False)
 
         self._steps = StepStrip()
-        self._plan = QLabel("")
-        self._plan.setObjectName("homePlan")
-        self._plan.setWordWrap(True)
-        self._plan.setTextFormat(Qt.TextFormat.PlainText)
+        self._plan = PlanList()
 
     def _build_layout(self) -> None:
         wordmark = QLabel(APP_NAME)
@@ -331,20 +326,11 @@ class HomePage(QWidget):
 
         self._hero = QGridLayout()        # sus piezas las coloca `_arrange`
 
-        self._plan_box = QWidget()
-        plan_title = QLabel("Al pulsar «Subir todo»")
-        plan_title.setObjectName("homePlanTitle")
-        self._plan_row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._plan_box)
-        self._plan_row.setContentsMargins(0, 0, 0, 0)
-        self._plan_row.addWidget(plan_title, alignment=Qt.AlignmentFlag.AlignTop)
-        self._plan_row.addWidget(self._plan)
-        self._plan_box.setVisible(False)
-
         self._root = QVBoxLayout(self)
         self._root.addLayout(top)
         self._root.addLayout(self._hero, stretch=1)
         self._root.addWidget(self._steps)
-        self._root.addWidget(self._plan_box)
+        self._root.addWidget(self._plan)
 
 
 def _column(spacing: int) -> Tuple[QWidget, QVBoxLayout]:

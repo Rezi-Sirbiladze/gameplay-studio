@@ -138,6 +138,16 @@ class FFmpeg:
                 continue                   # la GPU no pudo: con la CPU; si tampoco, sin negros
         return []
 
+    def probe_size(self, video: Path) -> Tuple[int, int]:
+        """(ancho, alto) del primer vídeo del archivo."""
+        result = self._run([self.ffprobe_bin, "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=width,height", "-of", "json", str(video)])
+        try:
+            stream = json.loads(result.stdout)["streams"][0]
+            return int(stream["width"]), int(stream["height"])
+        except (KeyError, IndexError, ValueError) as exc:
+            raise FFmpegError(f"No se pudo leer el tamaño de {video.name}") from exc
+
     def probe_frame_rate(self, video: Path) -> float:
         """Fotogramas por segundo del primer vídeo del archivo (p. ej. 60.0)."""
         result = self._run([self.ffprobe_bin, "-v", "error", "-select_streams", "v:0",
@@ -166,19 +176,21 @@ class FFmpeg:
 
     def sample_frames(self, video: Path, directory: Path, start: float, length: float, width: int,
                       keyframes_only: bool, every: float = 1.0,
-                      decoder: Sequence[str] = (), crop: str = "") -> List[Tuple[float, Path]]:
+                      decoder: Sequence[str] = (), crop: str = "",
+                      corners: Sequence[str] = ()) -> List[Tuple[float, Path]]:
         """PNGs de un tramo del vídeo, a `width` de ancho, con el segundo de cada uno.
 
         `keyframes_only`: solo los fotogramas clave (no decodifica el resto: muy rápido).
         Si no, uno cada `every` s (decodifica todo el tramo; `decoder`, p. ej. la GPU).
-        `crop`: solo esa parte de la imagen (expresión de `crop`)."""
+        `crop`: solo esa parte de la imagen (expresión de `crop`). `corners`: otras partes, una junto
+        a otra debajo de esa (entre todas, igual de anchas que ella)."""
         directory.mkdir(parents=True, exist_ok=True)
         pattern = directory / "%06d.png"
         rate = "" if keyframes_only else f"fps=1/{every:g},"
         before = (["-skip_frame", "nokey"] if keyframes_only else list(decoder))
         result = self._run([self.ffmpeg_bin, "-hide_banner", "-nostats", "-y", *before,
                             "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(video), "-an",
-                            "-vf", f"{rate}scale={width}:-2,{f'crop={crop},' if crop else ''}showinfo", "-fps_mode", "passthrough",
+                            "-vf", f"{rate}scale={width}:-2,{crop_filter(crop, corners)}showinfo", "-fps_mode", "passthrough",
                             str(pattern)])
         times = [start + float(t) for t in _PTS_TIME.findall(result.stderr)]
         images = sorted(directory.glob("*.png"))
@@ -191,6 +203,20 @@ class FFmpeg:
         if result.returncode != 0:
             raise FFmpegError(failure_message(cmd, result.stderr))
         return result
+
+
+def crop_filter(crop: str, corners: Sequence[str] = ()) -> str:
+    """El filtro que deja solo `crop`, con las `corners` pegadas debajo en una fila ("" = todo)."""
+    if not crop:
+        return ""
+    if not corners:
+        return f"crop={crop},"
+    names = [f"[c{k}]" for k in range(len(corners))]
+    parts = [f"split={len(corners) + 1}[m]{''.join(names)}", f"[m]crop={crop}[main]"]
+    parts += [f"{name}crop={corner}[p{k}]" for k, (name, corner) in enumerate(zip(names, corners))]
+    row = "".join(f"[p{k}]" for k in range(len(corners)))
+    parts += [f"{row}hstack={len(corners)}[row]" if len(corners) > 1 else "[p0]null[row]", "[main][row]vstack,"]
+    return ";".join(parts)
 
 
 _KEY_PACKET = re.compile(r"^\s*(-?[\d.]+)\s*,\s*K", re.MULTILINE)

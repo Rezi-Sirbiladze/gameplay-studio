@@ -7,8 +7,9 @@ de diapositiva, «los clips no deberían ser más de 3 s». Así que los cortes 
 - **Peleas:** cortes secos, uno detrás de otro, a ritmo. Los golpes más fuertes (los mejores
   de la lista) llevan zoom de impacto y destello.
 - **Historia:** fundidos rápidos a negro entre momentos, sin efectos encima.
-- **Resumen:** como las peleas; cada jefe entra con su nombre y su golpe de gracia lleva zoom
-  y destello. Las escenas, limpias.
+- **Resumen:** como las peleas pero con el color del vídeo tal cual (Rezi, 23 dic, Apex 76: «tiene
+  mucha luz, está distinto»: el color intenso quemaba los escenarios claros); cada jefe entra con su
+  nombre y su golpe de gracia lleva zoom y destello. Las escenas, limpias.
 
 Sin cámara lenta: Rezi (13 dic) la quitó al ver el resumen («no funciona»). El motor la
 sigue sabiendo hacer (`PieceEffects.slow`), pero los montajes de la app no la piden.
@@ -40,7 +41,7 @@ class MontageStyle:
     title: str                                    # título grande al principio
     transitions: Tuple[str, ...]                  # de `xfade` (todas existen ya en ffmpeg 4.4)
     transition: float                             # s de cada transición
-    grade: str = "suave"                          # color: suave | intenso (`montage_fx`)
+    grade: str = "suave"                          # color: suave | intenso | "" (el del vídeo) (`montage_fx`)
 
 
 STYLES = {
@@ -50,7 +51,7 @@ STYLES = {
                                                 "hblur", "zoomin", "slideright"), 0.25, "intenso"),
     MontageKind.STORY: MontageStyle("LA HISTORIA", ("fadeblack", "fade"), 0.3),
     MontageKind.SUMMARY: MontageStyle("RESUMEN", ("zoomin", "hblur", "fadeblack", "slideleft", "smoothright",
-                                                  "hblur", "fadewhite", "slideright"), 0.25, "intenso"),
+                                                  "hblur", "fadewhite", "slideright"), 0.25, ""),
 }
 
 

@@ -273,9 +273,10 @@ class QtSummaryThumbnailTest(unittest.TestCase):
     def test_draws_the_caption_on_the_series_image(self):
         import os
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtGui import QColor, QGuiApplication, QImage
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtWidgets import QApplication      # no QGuiApplication: rompería los tests de widgets de detrás
         from shorts_app.services.summary_thumbnail_maker import QtSummaryThumbnailMaker
-        app = QGuiApplication.instance() or QGuiApplication([])
+        app = QApplication.instance() or QApplication([])
         tmp = Path(tempfile.mkdtemp())
         base = QImage(1280, 720, QImage.Format.Format_RGB32)
         base.fill(QColor("#3060c0"))

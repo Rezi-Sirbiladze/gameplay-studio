@@ -13,7 +13,8 @@ Lógica pura, testeable. Reglas genéricas:
 """
 from __future__ import annotations
 
-from typing import List, Optional, Sequence
+from statistics import median
+from typing import List, Optional, Sequence, Tuple
 
 from ..analysis import VideoSignals
 from ..config import DetectionSettings
@@ -64,6 +65,24 @@ class DeadTime:
             return lit < self._d.dead_scene or light < self._d.dead_pure_black
         return ((scene is not None and scene < self._d.dead_scene)
                 or (light is not None and light < self._d.dead_black))
+
+
+def away_ranges(signals: VideoSignals, settings: DetectionSettings) -> List[Tuple[int, int]]:
+    """Ratos (inicio, fin) fuera del juego: el mapa, un menú o la carga tras un fallo, aunque se muevan
+    y no sean negros. En un vídeo con HUD claro, un rato sin él en el que el sonido se corta. Sin ese HUD
+    no se puede saber: ninguno."""
+    hud, loudness = signals.hud, signals.loudness_db
+    if not hud or median(hud) < settings.cinematic_hud_video_min:
+        return []
+    # Un segundo suelto en el que el menú parece HUD no lo parte (gta3 10, el mapa de 24:52).
+    ranges: List[Tuple[int, int]] = []
+    for t in range(len(hud)):
+        if hud[t] < settings.cinematic_hud_max:
+            if ranges and t - ranges[-1][1] <= 1:
+                ranges[-1] = (ranges[-1][0], t + 1)
+            else:
+                ranges.append((t, t + 1))
+    return [(a, b) for a, b in ranges if any(v <= settings.away_silence_db for v in loudness[a:b])]
 
 
 BLACK_SHARE = 0.5  # s de negro dentro de un segundo para que cuente como borde muerto

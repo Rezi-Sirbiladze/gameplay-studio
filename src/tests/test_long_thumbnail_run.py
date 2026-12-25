@@ -15,8 +15,8 @@ class LongThumbnailRunTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtGui import QGuiApplication
-        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        from PySide6.QtWidgets import QApplication      # no QGuiApplication: los tests de widgets que vengan detrás lo necesitan
+        cls.app = QApplication.instance() or QApplication([])
         cls._tmp = tempfile.TemporaryDirectory()
         cls.folder = Path(cls._tmp.name) / "salida ñá"
         cls.folder.mkdir()

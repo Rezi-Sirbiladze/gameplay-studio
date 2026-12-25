@@ -25,9 +25,9 @@ from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_
                                  format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, borrowed_title, game_of, next_long_title, ordered_shorts, parse_video_id, plan_problems,
                                  propose_short_titles, repeated_moments, short_boss, youtube_url)
 from ..services.contracts import (BackgroundTasks, LongThumbnailMaker, SummaryThumbnailMaker, PreferencesStore, PublishDraftStore, PublishError, ShortsRunner, SystemShell,
-                                  EnemyReader, NameReader, SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
+                                  EnemyReader, MissionReader, NameReader, SpeakerReader, ThumbnailProvider, UploadJobFactory, UploadRegistry, YouTubeAccount)
 from ..services.upload_progress import UploadProgressParser
-from ..domain.plan_overview import PlanContext, describe_plan
+from ..domain.plan_overview import PlanContext, PlanOverview, plan_overview
 from .summary_cover import SummaryCover
 from .job_monitor import JobMonitor
 from .views import AccountState, PublishRow, PublishSettings, PublishView
@@ -63,7 +63,8 @@ class PublishPresenter:
                  preferences: Optional[PreferencesStore] = None,
                  montages_reader: Optional[MontagesReader] = None,
                  summary_covers: Optional[SummaryThumbnailMaker] = None,
-                 enemies: Optional[EnemyReader] = None) -> None:
+                 enemies: Optional[EnemyReader] = None,
+                 missions: Optional[MissionReader] = None) -> None:
         self._view = view
         self._account = account
         self._tasks = tasks
@@ -89,6 +90,7 @@ class PublishPresenter:
         self._cover_note = ""
         self._thumbs: Dict[Path, Optional[Path]] = {}   # Short → su fotograma (None = aún no / no se pudo)
         self._name_readers = _readers_by_kind({SPEAKER_KINDS: speakers, ENEMY_KINDS: enemies})
+        self._missions = missions                       # misiones ya leídas en sus carteles
         self._names: Dict[Path, List[str]] = {}        # Short → quién habla o el enemigo (por ruta:
                                                          # otras salidas tienen Shorts con el mismo nombre)
         self._shown = False                             # hasta abrir la pestaña no se lee nada
@@ -109,10 +111,10 @@ class PublishPresenter:
         self._existing_busy = False
         self._existing_status = ""
         self._finished_listeners: List[Callable[[bool], None]] = []
-        self._plan_listeners: List[Callable[[List[str]], None]] = []
+        self._plan_listeners: List[Callable[[Optional[PlanOverview]], None]] = []
 
-    def add_plan_listener(self, listener: Callable[[List[str]], None]) -> None:
-        """`listener(frases)` con lo que haría «Subir todo» cada vez que cambia (pantalla de inicio)."""
+    def add_plan_listener(self, listener: Callable[[Optional[PlanOverview]], None]) -> None:
+        """`listener(plan)` con lo que haría «Subir todo» cada vez que cambia (pantalla de inicio)."""
         self._plan_listeners.append(listener)
 
     def add_finished_listener(self, listener: Callable[[bool], None]) -> None:
@@ -670,13 +672,16 @@ class PublishPresenter:
         """En una partida en línea, ninguno: sería el apodo de otra persona en un título público."""
         return {} if is_match_video(self._chapter_list().chapters) else self._names_of(ENEMY_KINDS)
 
+    def _mission_names(self) -> List[str]:
+        return [m.name for m in self._missions.missions(self._video)] if self._missions and self._video else []
+
     def _chapter_list(self) -> VideoChapters:
         return self._chapters() or VideoChapters(0, ())
 
     def _proposed_titles(self) -> Dict[str, str]:
         ordered = ordered_shorts(self._shorts, self._draft.order)
         return propose_short_titles(self._title_base(), ordered, self._chapter_list().chapters,
-                                    self._names_of(SPEAKER_KINDS), self._enemies())
+                                    self._names_of(SPEAKER_KINDS), self._enemies(), self._mission_names())
 
     def _plan(self) -> List[UploadItem]:
         day = self._first_day()
@@ -686,6 +691,7 @@ class PublishPresenter:
         items = build_plan(self._draft, self._video, chapters.text, self._shorts, chapters.chapters, day,
                            self._schedule, uploaded=set(self._uploaded()), existing_long=self._existing,
                            speakers=self._names_of(SPEAKER_KINDS), enemies=self._enemies(),
+                           missions=self._mission_names(),
                            montages=self._montages, previous=self._previous)
         summary = self._summary_cover.image if self._summary_cover else None
         long_cover = self._cover if self._draft.set_thumbnail else None
@@ -740,7 +746,7 @@ class PublishPresenter:
     def _summary(self, items: Sequence[UploadItem]) -> str:
         lines = [f"Se van a subir {len(items)} vídeos al canal «{self._channel}»:"]
         long_items = [i for i in items if i.kind == UploadKind.LONG]
-        lines += [f"• {line}" for line in describe_plan(items, self._schedule, self._plan_context())]
+        lines += [f"• {line}" for line in plan_overview(items, self._schedule, self._plan_context()).as_lines()]
         lines.append("\nQuedan privados y YouTube los publica solo en su fecha.")
         chapter_problems = self._chapter_list().problems if long_items else []
         if chapter_problems:
@@ -765,7 +771,7 @@ class PublishPresenter:
         items = self._plan()                       # una vez por repintado (lee el registro de subidas)
         self._view.show_rows(self._rows(items))
         if self._plan_listeners:
-            overview = describe_plan(items, self._schedule, self._plan_context()) if self._video else []
+            overview = plan_overview(items, self._schedule, self._plan_context()) if self._video else None
             for listener in self._plan_listeners:
                 listener(overview)
         problems = plan_problems(items, self._now()) if items else []

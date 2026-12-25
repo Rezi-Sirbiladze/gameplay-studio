@@ -8,4 +8,4 @@ Estructura (MVP):
   ui/          las vistas Qt (solo pintan y emiten eventos) y la hoja de estilos
   main.py      raíz de composición: crea y conecta todo
 """
-__version__ = "0.80.2"
+__version__ = "0.86.2"

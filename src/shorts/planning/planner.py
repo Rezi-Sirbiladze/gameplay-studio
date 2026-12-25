@@ -53,14 +53,17 @@ class ClipPlanner:
         `kills`: segundos de tus bajas (`planning.kills`); `words`: (inicio, fin) de cada palabra
         que dices, si se pasó la voz a texto (para no cortar frases)."""
         clips: List[Clip] = []
+        # Un juego que anuncia tus bajas no tiene jefes ni escenas: lo que lo parece es mirar jugar a
+        # otro, la sala o el podio (Apex 76: 3 «jefes» y una «conversación», los 4 falsos).
+        by_kills = len(kills) >= self._s.kills_min
         dead = self._dead_time.seconds(signals)
         fades = [e and not d for e, d in zip(self._dead_time.edge_seconds(signals), dead)]   # fundidos a negro
-        fights = self._events.boss_fights(signals) if signals.boss_bar else []
+        fights = self._events.boss_fights(signals) if signals.boss_bar and not by_kills else []
         if ClipKind.BOSS.value in self._kinds:
             active = self._events.boss_active(signals)
             clips += [self._boss.build(fight, active, signals) for fight in fights]
         scene_kinds = {ClipKind.CINEMATIC.value, ClipKind.DIALOGUE.value} & self._kinds
-        if scene_kinds and signals.letterbox:
+        if scene_kinds and signals.letterbox and not by_kills:
             dialogue = self._events.dialogue_seconds(signals)
             loudness_ranks = percentile_ranks(signals.loudness_db)
             motion_ranks = percentile_ranks(signals.scene)
@@ -84,7 +87,7 @@ class ClipPlanner:
             avoid = clips + [Clip(ClipKind.BOSS, f.start, f.end) for f in fights]
             lit = lit_change(signals.scene, signals.brightness, self._d.dark_reference)
             fired: List[float] = []
-            if len(kills) >= self._s.kills_min:
+            if by_kills:
                 dead = [d or (t < len(signals.hud) and signals.hud[t] < self._s.kill_hud_gone)
                         for t, d in enumerate(dead)]
                 fired = [1.0 if v >= self._d.shot_second else 0.0 for v in signals.shots]

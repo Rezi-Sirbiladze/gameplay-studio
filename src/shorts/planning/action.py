@@ -46,6 +46,8 @@ class ActionScorer:
         if fights:
             windows = [c for c in windows if self._in_a_fight(c, fights, exclaimed)]
         whole = _join(fights, self._s.fight_same)
+        # En un vídeo corto no hay de dónde repartir
+        by_noise = not fights and len(kills) < self._s.kills_min and len(loudness_db) > 2 * self._s.action_window
         for clip in windows:
             if len(chosen) >= count + max(extra, 0):
                 break
@@ -54,9 +56,19 @@ class ActionScorer:
                 continue
             if any(self._same_fight(clip, other, whole) for other in chosen):
                 continue                 # una pelea, un Short (el mejor rato): mejor pocos y buenos
+            if by_noise and self._crowded(clip, chosen, exclaimed):
+                continue
             if not any(clip.overlaps(other, self._s.min_gap) for other in (*taken, *chosen)):
                 chosen.append(clip)
         return chosen
+
+    def _crowded(self, clip: Clip, chosen: Sequence[Clip], exclaimed: Sequence[bool]) -> bool:
+        """¿Hay ya `action_per_window` Shorts de ese rato? Repetir una misión hace mucho ruido cada
+        vez y salían todos de ella. Los que llevan mucha reacción tuya no son «otro igual»."""
+        def reacted(c: Clip) -> bool:
+            return sum(1 for i in range(c.start, min(c.end, len(exclaimed))) if exclaimed[i]) >= self._s.fight_free_words
+        near = [c for c in chosen if abs(c.start - clip.start) < self._s.action_window and not reacted(c)]
+        return not reacted(clip) and len(near) >= self._s.action_per_window
 
     @staticmethod
     def _same_fight(clip: Clip, other: Clip, fights: Sequence[Tuple[int, int]]) -> bool:

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import List, Optional, Protocol
 
 from ..domain import Progress
+from ..domain.plan_overview import PlanOverview
 
 NO_VIDEO = "Elige primero un vídeo (arrástralo aquí o pulsa «Elegir vídeo»)."
 NOT_A_FILE = "El botón trabaja con un vídeo: elige uno solo (una carpeta, en Configuración)."
@@ -66,7 +67,7 @@ class HomeView(Protocol):
     def show_steps(self, steps: List[Step]) -> None: ...
     def show_progress(self, progress: Progress) -> None: ...
     def show_outcome(self, ok: Optional[bool], text: str) -> None: ...
-    def show_plan(self, lines: List[str]) -> None: ...
+    def show_plan(self, plan: Optional[PlanOverview]) -> None: ...
     def show_error(self, message: str) -> None: ...
     def confirm(self, question: str) -> bool: ...
 
@@ -93,7 +94,7 @@ class AutopilotPresenter:
         self._is_file = False
         self._current: Optional[int] = None          # paso en marcha (None = parado)
         self._states: List[Step] = [Step(label) for label in LABELS]
-        self._plan: List[str] = []                   # lo que haría «Subir todo» (lo manda Publicar)
+        self._plan: Optional[PlanOverview] = None    # lo que haría «Subir todo» (lo manda Publicar)
 
     # --- estado ------------------------------------------------------------------------------
     def is_running(self) -> bool:
@@ -114,7 +115,7 @@ class AutopilotPresenter:
         if changed:      # el nombre y los datos del vídeo los pinta la ventana (como MainView)
             self._reset()
         self._view.show_link(self._steps.existing_link() if self._is_file else "")
-        self._view.show_plan(self._plan if self._is_file else [])
+        self._show_plan()
         self._refresh_button()
 
     def on_shorts_finished(self, ok: bool) -> None:
@@ -155,10 +156,10 @@ class AutopilotPresenter:
             self._fail(UPLOAD, "La subida se paró. Lo que ya se subió se queda; pulsa «Subir todo» para seguir.")
 
     # --- eventos de la vista ------------------------------------------------------------------
-    def on_plan_changed(self, lines: List[str]) -> None:
+    def on_plan_changed(self, plan: Optional[PlanOverview]) -> None:
         """Qué haría «Subir todo» ahora (Rezi, 16 dic: verlo antes de pulsar). Sin vídeo, nada."""
-        self._plan = list(lines)
-        self._view.show_plan(self._plan if self._is_file else [])
+        self._plan = plan
+        self._show_plan()
 
     def on_link_changed(self, text: str) -> None:
         if not self.is_running():
@@ -198,6 +199,11 @@ class AutopilotPresenter:
             self._end(False, "Parado.")
 
     # --- privados ----------------------------------------------------------------------------
+    def _show_plan(self) -> None:
+        """Mientras se crea no se enseña: los vídeos de los que habla se están rehaciendo."""
+        creating = self._current in (SHORTS, SUMMARY)
+        self._view.show_plan(self._plan if self._is_file and not creating else None)
+
     def _can_act(self) -> bool:
         if self.is_running():
             return False
@@ -225,6 +231,7 @@ class AutopilotPresenter:
 
     def _run(self, step: int) -> None:
         self._current = step
+        self._show_plan()
         self._set(step, StepState.RUNNING)
         self._view.show_progress(Progress(f"{LABELS[step]}…", None))
 
@@ -236,6 +243,7 @@ class AutopilotPresenter:
         self._current = None
         self._view.set_running(False)
         self._view.show_outcome(ok, text)
+        self._show_plan()
         self._refresh_button()
 
     def _set(self, step: int, state: StepState, note: str = "") -> None:

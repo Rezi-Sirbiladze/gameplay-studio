@@ -15,7 +15,7 @@ from shorts.analysis import VideoSignals
 from shorts.config import DetectionSettings
 
 from ..domain.boss_names import TextLine
-from ..domain.matches import Match, find_matches, label_below, real_menus, tidy, word_spans
+from ..domain.matches import Match, find_matches, label_below, real_menus, same_spelling, tidy, word_spans
 from .contracts import DeathReader, MatchReader, TextRecognizer
 from .frame_grabber import FrameGrabber, Shot
 from .json_cache import JsonCache, file_identity
@@ -42,15 +42,17 @@ class OcrMatchReader(MatchReader):
         found = self._find(video, output_dir)
         hud = found[0].hud if found else ()
         matches = find_matches(real_menus(self._signs.menus(video), hud, DetectionSettings().fight_hud),
-                               self._signs.signs(video))
+                               self._signs.signs(video), hud)
         if not matches or self._recognizer is None:
             return matches
         key = f"{file_identity(video)}|{','.join(str(m.start) for m in matches)}"
         if not self._store.has(key):
             self._store.put(key, self._names(video, matches))
             self._store.save()
+        names = self._store.get(key)
+        places = same_spelling([place for _, place in names])
         return [replace(m, mode=mode or m.mode.title(), place=place)
-                for m, (mode, place) in zip(matches, self._store.get(key))]
+                for m, (mode, _), place in zip(matches, names, places)]
 
     def _names(self, video: Path, matches: Sequence[Match]) -> List[Tuple[str, str]]:
         shots = [Shot(m.start + s, f"scale={BANNER_WIDTH}:-2") for m in matches for s in BANNER_SECONDS]

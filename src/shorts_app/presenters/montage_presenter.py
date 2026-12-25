@@ -18,9 +18,11 @@ from shorts.sources import chapter_of
 
 from ..domain import MontageRequest, format_hms
 from ..domain.chapters import VideoChapters
-from ..domain.montage import (ALL_KINDS, AUTO_KINDS, MIN_MONTAGE_SECONDS, SHORT_KINDS, MontageKind, named_pieces, MontageOptions, MontagePiece, included, montage_file_name, toggled,
+from ..domain.deaths import all_deaths
+from ..domain.matches import is_match_video
+from ..domain.montage import (ALL_KINDS, AUTO_KINDS, MIN_MONTAGE_SECONDS, SHORT_KINDS, MontageKind, named_pieces, MontageOptions, MontagePiece, included, Range, montage_file_name, split_shorts, toggled,
                               total_seconds)
-from ..services.contracts import (BackgroundTasks, DeathReader, MontageSource, PreferencesStore, ShortsRunner,
+from ..services.contracts import (BackgroundTasks, DeathReader, MissionReader, MontageSource, PreferencesStore, ShortsRunner,
                                   SystemShell)
 from ..services.engine_command import montage_job
 from ..services.report_reader import REPORT_NAME
@@ -48,12 +50,23 @@ Context = Tuple[Optional[Path], Path]
 ChaptersSource = Callable[[], Optional[VideoChapters]]   # los capítulos del vídeo elegido
 
 
+@dataclass(frozen=True)
+class _Part:
+    """Un vídeo que hay que montar: el montaje entero, o uno de los Shorts en que se reparte."""
+    target: Path
+    kind: MontageKind
+    pieces: List[MontagePiece]
+    height: int
+    status: str
+
+
 @dataclass
 class _Batch:
     """Varios montajes seguidos (los automáticos o «Crear los tres»)."""
     auto: bool                               # lanzado solo: nunca pregunta ni sustituye nada
     queue: List[MontageKind]
     total: int
+    parts: List[_Part] = field(default_factory=list)       # los que faltan del montaje en marcha
     made: List[Path] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
 
@@ -70,13 +83,17 @@ class MontagePresenter:
                  on_made: Callable[[], None] = lambda: None,
                  deaths: Optional[DeathReader] = None, tasks: Optional[BackgroundTasks] = None,
                  notices: Callable[[Path], List[int]] = lambda video: [],
-                 on_scanned: Callable[[Path], None] = lambda video: None) -> None:
+                 on_scanned: Callable[[Path], None] = lambda video: None,
+                 when_chapters_ready: Callable[[Callable[[], None]], None] = lambda then: then(),
+                 missions: Optional[MissionReader] = None) -> None:
         self._view = view
         self._notices = notices
         self._on_scanned = on_scanned            # carteles y menús ya buscados (de ahí salen las partidas)
+        self._when_chapters_ready = when_chapters_ready   # el resumen va por actos: espera a las partidas
         # Las muertes (carteles «Wasted», «You died»…) van al final del resumen. Buscarlas
         # cuesta minutos: se hace una vez por vídeo, en segundo plano, antes del resumen.
         self._deaths = deaths if deaths is not None and deaths.available and tasks is not None else None
+        self._missions = missions if self._deaths is not None else None    # se leen tras los carteles
         self._tasks = tasks
         self._scans: Dict[Path, List[Callable[[], None]]] = {}   # búsquedas de carteles en marcha
         self._source = source
@@ -171,9 +188,10 @@ class MontagePresenter:
         if target.exists() and not self._view.confirm(f"Ya hay un montaje {target.name}. ¿Sustituirlo?"):
             return
         self.save_preferences()
-        self._batch = None
         self._view.show_result(None, "")
-        self._launch(target, options.kind, chosen, options.height, f"Preparando {len(chosen)} trozos…")
+        parts = self._parts(options.kind, chosen, options.output_height, f"Preparando {len(chosen)} trozos…")
+        self._batch = _Batch(auto=False, queue=[], total=1, parts=parts[1:]) if len(parts) > 1 else None
+        self._launch(parts[0])
 
     def on_create_all(self) -> None:
         """Los tres montajes seguidos, con los trozos que propone la app."""
@@ -224,10 +242,17 @@ class MontagePresenter:
             self._show()
 
     # --- privados ------------------------------------------------------------------------
-    def _target_for(self, kind: MontageKind) -> Path:
+    def _parts(self, kind: MontageKind, pieces: List[MontagePiece], height: int, status: str) -> List[_Part]:
+        """Los de bajas y fails van en los Shorts que hagan falta; los demás montajes son un vídeo."""
+        shares = split_shorts(pieces) if kind in SHORT_KINDS else [pieces]
+        return [_Part(self._target_for(kind, number), kind, share, height,
+                      status if len(shares) == 1 else f"{status} Short {number} de {len(shares)}.")
+                for number, share in enumerate(shares, start=1)]
+
+    def _target_for(self, kind: MontageKind, part: int = 1) -> Path:
         assert self._video is not None and self._output is not None
         prefix = self._render_options().prefix.strip() or "SHORT"
-        return self._output / montage_file_name(prefix, chapter_of(self._video), kind)
+        return self._output / montage_file_name(prefix, chapter_of(self._video), kind, part)
 
     def _made_from_these_shorts(self, target: Path) -> bool:
         """El montaje existe y es posterior a los Shorts de la salida. Uno anterior es de otra
@@ -240,15 +265,14 @@ class MontagePresenter:
         report = self._output / REPORT_NAME
         return not report.exists() or target.stat().st_mtime >= report.stat().st_mtime
 
-    def _launch(self, target: Path, kind: MontageKind, pieces: List[MontagePiece], height: int,
-                first_status: str) -> None:
+    def _launch(self, part: _Part) -> None:
         assert self._video is not None and self._output is not None
         form = self._render_options()
-        request = MontageRequest(video=self._video, output_dir=self._output, file_name=target.name,
-                                 pieces=tuple(pieces), height=height, style=kind.value,
+        request = MontageRequest(video=self._video, output_dir=self._output, file_name=part.target.name,
+                                 pieces=tuple(part.pieces), height=part.height, style=part.kind.value,
                                  encoder="libx264" if not form.use_gpu else form.encoder)
-        self._target = target
-        self._job.start(montage_job(request), self._output, first_status)
+        self._target = part.target
+        self._job.start(montage_job(request), self._output, part.status)
 
     def _named(self, pieces: List[MontagePiece], kind: Optional[MontageKind] = None) -> List[MontagePiece]:
         chapters = self._chapters()
@@ -264,7 +288,20 @@ class MontagePresenter:
         menus = self._deaths.menus(self._video) if self._deaths is not None and self._video else []
         notices = self._notices(self._video) if self._video is not None else []
         results = self._deaths.results(self._video) if self._deaths is not None and self._video else []
-        return self._source.pieces(self._video, self._output, options, starts, deaths, menus, notices, results)
+        by_matches = chapters is not None and is_match_video(chapters.chapters)
+        wins = self._deaths.wins(self._video) if by_matches and self._deaths is not None and self._video else []
+        passes: List[int] = []
+        skipped: List[Range] = []
+        if self._missions is not None and self._video is not None and not by_matches:
+            deaths = all_deaths(deaths, self._missions.fails(self._video))
+            passes, skipped = self._missions.passes(self._video), self._missions.skipped(self._video)
+        return self._source.pieces(self._video, self._output, options, starts, deaths, menus, notices, results, wins,
+                                   passes, skipped)
+
+    def _searched(self, video: Path) -> bool:
+        """¿Está ya buscado en el vídeo todo lo que necesitan el resumen y los fails?"""
+        assert self._deaths is not None
+        return self._deaths.known(video) is not None and (self._missions is None or self._missions.ready(video))
 
     def _start_batch(self, auto: bool) -> None:
         self.save_preferences()
@@ -272,17 +309,21 @@ class MontagePresenter:
         self._batch = _Batch(auto=auto, queue=list(kinds), total=len(kinds))
         self._view.show_result(None, "")
         if {MontageKind.SUMMARY, MontageKind.DEATHS} & set(kinds) and self._deaths is not None and self._video is not None \
-                and self._deaths.known(self._video) is None:
+                and not self._searched(self._video):
             self._view.show_result(None, SEARCHING_DEATHS)
             video, batch = self._video, self._batch
-            self._scan(video, lambda: self._after_deaths(video, batch))
+            self._scan(video, lambda: self._when_chapters_ready(lambda: self._after_deaths(video, batch)))
             return
-        self._next_in_batch()
+        if self._video is None:
+            self._next_in_batch()
+            return
+        video, batch = self._video, self._batch
+        self._when_chapters_ready(lambda: self._after_deaths(video, batch))
 
     def on_generation_started(self, video: Path) -> None:
         """Mientras el motor hace los Shorts, se buscan ya los carteles y menús (lo lento del
         resumen): al terminar los Shorts el resumen sale sin esperar otros 10-15 min."""
-        if self._deaths is not None and self._deaths.available and self._deaths.known(video) is None:
+        if self._deaths is not None and self._deaths.available and not self._searched(video):
             self._scan(video, lambda: None)
 
     def _scan(self, video: Path, then: Callable[[], None]) -> None:
@@ -292,19 +333,25 @@ class MontagePresenter:
             waiting.append(then)
             return
         self._scans[video] = [then]
-        deaths, tasks = self._deaths, self._tasks
+        deaths, missions, tasks = self._deaths, self._missions, self._tasks
         assert deaths is not None and tasks is not None
+
+        def search() -> None:
+            deaths.read(video)
+            if missions is not None:
+                missions.read(video)
 
         def done(_found: object, _error: str) -> None:
             self._on_scanned(video)
             for callback in self._scans.pop(video, []):
                 callback()
-        tasks.run(lambda: deaths.read(video), done)
+        tasks.run(search, done)
 
     def _after_deaths(self, video: Path, batch: _Batch) -> None:
-        """Ya buscadas (o falló la búsqueda: el resumen sale sin ellas). Sigue la tanda. Si mientras
-        tanto se eligió otro vídeo, la tanda se cierra: si no, quedaba abierta para siempre y
-        «Crear todo» se quedaba en «Resumen…» sin acabar nunca."""
+        """Ya buscadas (o falló la búsqueda: el resumen sale sin ellas) y con los capítulos listos (Apex
+        76: salió con «Jefe 1» y «Explorando» porque las partidas se leyeron después). Sigue la tanda.
+        Si mientras tanto se eligió otro vídeo, la tanda se cierra: si no, quedaba abierta para
+        siempre y «Crear todo» se quedaba en «Resumen…» sin acabar nunca."""
         if self._batch is not batch:
             return
         if self._video != video:
@@ -319,6 +366,9 @@ class MontagePresenter:
         """Lanza el siguiente montaje de la tanda que tenga trozos (True); si no queda, la cierra."""
         batch = self._batch
         assert batch is not None and self._video is not None
+        if batch.parts:
+            self._launch(batch.parts.pop(0))
+            return True
         base = self._view.montage_options().normalized()
         while batch.queue:
             kind = batch.queue.pop(0)
@@ -335,8 +385,9 @@ class MontagePresenter:
             if kind not in SHORT_KINDS and total_seconds(included(pieces)) < MIN_MONTAGE_SECONDS:
                 batch.notes.append(f"{name}: solo {format_hms(total_seconds(included(pieces)))}, muy poco")
                 continue
-            self._launch(target, kind, pieces, options.height,
-                         f"Montaje {batch.number} de {batch.total} ({name}): {len(pieces)} trozos…")
+            first, *batch.parts = self._parts(kind, pieces, options.output_height,
+                                              f"Montaje {batch.number} de {batch.total} ({name}): {len(pieces)} trozos…")
+            self._launch(first)
             return True
         self._finish_batch()
         return False
@@ -349,7 +400,8 @@ class MontagePresenter:
             batch.made.append(self._target)
             return self._next_in_batch()
         batch.notes.append(f"{self._target.name}: no se terminó (mira el registro)")
-        batch.queue.clear()                       # falló o se canceló: no se sigue con los demás
+        batch.queue.clear()
+        batch.parts.clear()                       # falló o se canceló: no se sigue con los demás
         self._finish_batch()
         return False
 

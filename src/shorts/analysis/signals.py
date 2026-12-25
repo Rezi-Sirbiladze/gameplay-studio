@@ -44,4 +44,7 @@ class VideoSignals:
         if data.get("version") != SIGNALS_VERSION:
             raise ValueError("Versión de caché antigua")
         data = {k: v for k, v in data.items() if k != "version"}
+        if data.get("voice_db") and data["voice_db"] == data["loudness_db"]:
+            # Análisis de antes de la 3.34: una copia de la mezcla pasaba por tu voz.
+            data.update(voice_db=[], voice_track=-1)
         return cls(**data)

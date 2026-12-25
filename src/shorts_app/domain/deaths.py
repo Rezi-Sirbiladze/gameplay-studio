@@ -95,13 +95,18 @@ FALL_BACK = 20             # s antes del cartel donde buscarlo
 
 
 def fall_moments(results: Sequence[int], hud: Sequence[float], level: float = HUD_GONE,
-                 back: int = FALL_BACK) -> Dict[int, int]:
+                 back: int = FALL_BACK, watched: Sequence[Tuple[int, int]] = ()) -> Dict[int, int]:
     """Cuándo caes en cada partida perdida: el cartel del puesto sale después, con la cámara
     ya mirando a otro (sin tu HUD). Para cada cartel, el primer segundo del rato sin HUD que
     acaba en él; el mismo cartel si no hay HUD o no se ve ese rato. Rezi (22 dic, Apex): «salen
-    los carteles de en qué posición quedaste pero no cuando te noquearon»."""
+    los carteles de en qué posición quedaste pero no cuando te noquearon». `watched`: ratos mirando
+    a un compañero; si la partida acaba en uno, caíste cuando empezó, aunque durara minutos (Apex 76: 1:45)."""
     falls: Dict[int, int] = {}
     for sign in results:
+        seen = next((a for a, b in watched if a < sign <= b + back), None)
+        if seen is not None:
+            falls[sign] = seen
+            continue
         t = min(sign, len(hud))
         while t > 0 and sign - t <= back and hud[t - 1] < level:
             t -= 1
@@ -112,53 +117,20 @@ def fall_moments(results: Sequence[int], hud: Sequence[float], level: float = HU
 RESULT_BEFORE = 10         # s antes del cartel de perder una partida: primero caes y luego lo dice (4-8 s)
 SHORT_BEFORE, SHORT_AFTER = 3, 2   # s de cada una en el Short de muertes: el golpe y 2 s de cartel
 SHORT_BEFORE_MAX = 7               # …y si son pocas, más de lo de antes (Apex 75: seis partidas)
-SHORT_MAX = 59                     # s: un Short
+SHORT_MAX = 59                     # s: hasta aquí se alarga lo de antes de cada una
 
 
 def deaths_short(deaths: Sequence[int], total: int, dead: Sequence[bool] = (),
                  results: Sequence[int] = ()) -> List[MontagePiece]:
-    """El Short de muertes: todas seguidas, 5-9 s cada una; si no caben en un minuto, repartidas
-    por todo el vídeo (las primeras, las del medio y las últimas). Cada una se corta antes de
-    una pantalla muerta (`dead`: GTA 3 carga la partida justo después de «Mission failed»).
+    """Los Shorts de muertes: TODAS seguidas, 5-9 s cada una (cuantas menos, más largas). Si no caben
+    en un Short, `montage.split_shorts` las reparte en varios (antes se saltaba algunas: en gta3 10
+    salían 11 de 17, y Rezi pide que no falte ninguna). Cada una se corta antes de una pantalla muerta (`dead`: GTA 3 carga la partida justo después de «Mission failed»).
     `results`: partidas perdidas, ya en el segundo en que caes: acaban ahí, sin el cartel del puesto."""
     def end_of(t: int) -> int:
         end = min(total, t + (1 if t in results else SHORT_AFTER))
         return next((s for s in range(t + 1, end) if s < len(dead) and dead[s]), end)
     lead = max(SHORT_BEFORE, min(SHORT_BEFORE_MAX, SHORT_MAX // max(1, len(deaths)) - SHORT_AFTER))
-    pieces = [MontagePiece(max(0, t - lead), end_of(t), DEATH_KIND, peak=t) for t in sorted(deaths)]
-    room = SHORT_MAX // (SHORT_BEFORE + SHORT_AFTER)
-    if len(pieces) > room:
-        step = (len(pieces) - 1) / (room - 1)
-        pieces = [pieces[round(k * step)] for k in range(room)]
-    return pieces
-
-
-KILLS_SHORT_MAX = 90       # s del Short de bajas (YouTube: un Short vertical, hasta 3 min)
-KILL_SHORT_BEFORE = (3, 6)  # s antes de cada baja (el tiroteo): de 3 a 6, según cuántas haya
-KILL_SHORT_AFTER = 1        # s después (el aviso de la baja)
-KILLS_SHORT_MIN = 3         # bajas para hacerlo
-
-
-def kills_short(kills: Sequence[int], total: int) -> List[MontagePiece]:
-    """El Short de bajas: todas tus bajas seguidas, cada una con lo de antes (3-6 s, que quepan
-    en `KILLS_SHORT_MAX`); las que se pisan, en un trozo. Rezi (22 dic, Apex): las bajas sueltas
-    no dan para un Short cada una, pero juntas sí."""
-    kills = sorted(set(kills))
-    if len(kills) < KILLS_SHORT_MIN:
-        return []
-    low, high = KILL_SHORT_BEFORE
-    lead = max(low, min(high, KILLS_SHORT_MAX // len(kills) - KILL_SHORT_AFTER))
-    pieces: List[MontagePiece] = []
-    for kill in kills:
-        start, end = max(0, kill - lead), min(total, kill + KILL_SHORT_AFTER)
-        if pieces and start <= pieces[-1].end:
-            pieces[-1] = MontagePiece(pieces[-1].start, end, KILL_KIND, peak=kill)
-        elif end > start:
-            pieces.append(MontagePiece(start, end, KILL_KIND, peak=kill))
-    return pieces
-
-
-KILL_KIND = "baja"
+    return [MontagePiece(max(0, t - lead), end_of(t), DEATH_KIND, peak=t) for t in sorted(deaths)]
 
 
 def death_pieces(deaths: Sequence[int], total: int, results: Sequence[int] = ()) -> List[MontagePiece]:

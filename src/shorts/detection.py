@@ -78,7 +78,8 @@ class EventDetector:
         """Tramos en que desaparece el HUD de un vídeo que lo tiene casi siempre: cinemáticas
         aunque no tengan bandas ni cortes detectables. Sin los negros de los bordes; un menú
         (imagen quieta), una barra de jefe o una barra de botones fija en una esquina (modo
-        foto, editor de repeticiones: el HUD se va pero la cámara la mueve el jugador) no cuentan."""
+        foto, editor de repeticiones: el HUD se va pero la cámara la mueve el jugador) no cuentan.
+        Tampoco el juego en pausa o en un menú (`_paused`)."""
         s, hud = self._s, signals.hud
         if not hud or float(np.median(hud)) < s.cinematic_hud_video_min:
             return []
@@ -96,9 +97,21 @@ class EventDetector:
             scene, corner = signals.scene[start:end], signals.corner_ui[start:end]
             if (end - start >= s.cinematic_min_duration and scene
                     and float(np.median(scene)) >= s.cinematic_hud_scene_min
-                    and not (corner and float(np.median(corner)) >= s.dialogue_ui_min)):
+                    and not (corner and float(np.median(corner)) >= s.dialogue_ui_min)
+                    and not self._paused(signals, start, end)):
                 pieces.append(Interval(start, end))
         return pieces
+
+    def _paused(self, signals: VideoSignals, start: int, end: int) -> bool:
+        """¿Es el juego en pausa o un menú? En pausa no suena nada (aunque muevas el mapa); en un
+        menú hay unos segundos con la imagen entera congelada. Una cinemática suena y se mueve."""
+        s = self._s
+        loudness = signals.loudness_db[start:end]
+        if loudness and float(np.median(loudness)) <= s.cinematic_silence_db:
+            return True
+        frozen = [edges >= s.cinematic_frozen_edges and change < s.dead_scene
+                  for edges, change in zip(signals.fixed_edges[start:end], signals.scene[start:end])]
+        return bool(find_intervals(frozen, 0, s.cinematic_frozen))
 
     def _hudless_seconds(self, signals: VideoSignals, fixed_max: float) -> List[bool]:
         """Pocos bordes fijos (< `fixed_max`: sin HUD ni menú), imagen cambiante y sin barra de jefe."""

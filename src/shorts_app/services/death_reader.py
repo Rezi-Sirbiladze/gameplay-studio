@@ -16,7 +16,7 @@ from typing import List, Optional, Tuple
 from shorts.ffmpeg import FFmpeg, FFmpegError
 
 from ..domain.deaths import MENU_BOXES, SignMemory, all_deaths, death_seconds, menu_ranges
-from ..domain.matches import lost_seconds, match_results
+from ..domain.matches import lost_seconds, match_results, won_seconds
 from .contracts import DeathReader, TextRecognizer
 from .json_cache import JsonCache, file_identity
 from .zone_name_reader import png_size
@@ -110,6 +110,9 @@ class CachedDeathReader(DeathReader):
 
     def results(self, video: Path) -> List[int]:
         return lost_seconds(match_results(self.signs(video)))
+
+    def wins(self, video: Path) -> List[int]:
+        return won_seconds(match_results(self.signs(video)))
 
     def menus(self, video: Path) -> List[Tuple[int, int]]:
         key = self._key(video)

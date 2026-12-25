@@ -20,7 +20,8 @@ from .housekeeping import remove_stale_analysis_dirs, remove_stale_partials
 from .planning import Clip, ClipKind, ClipPlanner
 from .planning.dead_time import DeadTime
 from .planning.fights import playing_seconds
-from .planning.kills import Kill
+from .planning.kills import Kill, Notices
+from .planning.spectating import played_notices, spectating
 from .rendering import ClipRenderer, layout_for
 from .report import ClipRecord, CsvReport
 from .sources import clip_name
@@ -159,23 +160,26 @@ class ShortsPipeline:
         if ClipKind.ACTION.value not in self._settings.kinds or not signals.hud \
                 or shown < d.video_hud_share * len(signals.hud):
             return []
-        found = kill_reader.saved_kills(output, video)
-        if found is None:
+        found = kill_reader.saved_notices(output, video)
+        if found is None or not found.complete:      # incompleto: leído antes de buscar ayudas y caídas
             if not kill_reader.available() or not kill_reader.has_gunfire(signals.shots, self._settings.kills):
-                return []
+                return list(played_notices(found or Notices(), spectating(signals, d)).kills)
             self._log("  Buscando tus bajas en pantalla...")
             started = time.monotonic()
             playing = playing_seconds(DeadTime(d).seconds(signals), signals.hud, d, signals.duration)
             reader = KillReader(self._ffmpeg, self._settings.kills, log=self._log)
             found = reader.read(video, playing, signals.loudness_db, signals.hud, signals.shots)
-            self._log(f"  Tus bajas: {len(found)} en {_hms(int(time.monotonic() - started))}.")
+            found = played_notices(found, spectating(signals, d))
+            self._log(f"  Tus bajas: {len(found.kills)} en {_hms(int(time.monotonic() - started))}.")
             try:
-                kill_reader.save_kills(output, video, found)
+                kill_reader.save_notices(output, video, found)
             except OSError:
                 pass
-        elif found:
-            self._log(f"  Tus bajas: {len(found)} (ya leídas).")
-        return found
+            return list(found.kills)
+        found = played_notices(found, spectating(signals, d))      # leídas antes de saber quién jugaba
+        if found.kills:
+            self._log(f"  Tus bajas: {len(found.kills)} (ya leídas).")
+        return list(found.kills)
 
     # --- la voz (vídeo comentado) --------------------------------------------------------------------
     def _words_for(self, video: Path, signals: VideoSignals) -> List[Word]:

@@ -55,8 +55,8 @@ class MontageHelpersTest(unittest.TestCase):
 
     def test_file_name_and_options_limits(self):
         self.assertEqual(montage_file_name("SHORT", "1", MontageKind.FIGHTS), "SHORT_1_montaje_peleas.mp4")
-        odd = MontageOptions(reel_minutes=999, max_cut=1, height=333).normalized()
-        self.assertEqual((odd.reel_minutes, odd.max_cut, odd.height), (10, 3, 1080))
+        odd = MontageOptions(reel_minutes=999, max_cut=1, output_height=333).normalized()
+        self.assertEqual((odd.reel_minutes, odd.max_cut, odd.output_height), (10, 3, 0))
 
     def test_options_from_saved_preferences(self):
         self.assertEqual(options_from_dict({}), MontageOptions())
@@ -127,7 +127,7 @@ class FakeMontageView:
 
 class FakeMontageSource(MontageSource):
     def __init__(self, pieces): self.result, self.calls, self.deaths_short = pieces, 0, []
-    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=()):
+    def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=(), wins=(), passes=(), skipped=()):
         self.calls += 1
         return self.deaths_short if options.kind in SHORT_KINDS else self.result
 
@@ -637,6 +637,23 @@ class ReadAllClipsTest(unittest.TestCase):
             self.assertEqual([c.file.name for c in read_all_clips(out)], ["A.mp4", "P.mp4"])
 
 
+class QualityTest(unittest.TestCase):
+    """Rezi (23 dic): «la calidad quiero el original o casi»."""
+
+    def height(self, size, asked=0):
+        from argparse import Namespace
+        from unittest import mock
+        from shorts_app.montage_maker import _height
+        return _height(mock.Mock(probe_size=lambda video: size), Namespace(alto=asked, video=Path("v.mkv")))
+
+    def test_the_summary_keeps_the_height_of_the_original(self):
+        self.assertEqual([self.height(s) for s in ((2560, 1440), (1920, 1080), (3440, 1440))], [1440, 1080, 1936])
+        self.assertEqual(self.height((2560, 1440), 720), 720)
+
+    def test_the_old_default_is_not_taken_as_a_choice(self):
+        self.assertEqual(options_from_dict({"height": 1080}).output_height, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -760,7 +777,7 @@ class SummaryDeathsTest(unittest.TestCase):
         source = self.source
 
         class Recording(FakeMontageSource):
-            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=()):
+            def pieces(self, video, output_dir, options, chapters=(), deaths=(), menus=(), notices=(), results=(), wins=(), passes=(), skipped=()):
                 seen.append(list(deaths))
                 return source.pieces(video, output_dir, options)
         self.presenter = MontagePresenter(self.view, self.runner, Recording([]), self.prefs, self.shell,
@@ -779,6 +796,17 @@ class SummaryDeathsTest(unittest.TestCase):
         self.tasks.finish()
         self.assertEqual(self.deaths.reads, 1)
         self.assertIsNotNone(self.runner.request)                                     # y sigue el resumen
+
+    def test_the_summary_waits_for_the_chapters(self):
+        """Apex 76: salía con «Explorando» y «Jefe 1» porque las partidas se leían después."""
+        waiting = []
+        self.presenter._when_chapters_ready = waiting.append
+        self.presenter.on_context_changed(self.video, self.out)
+        self.presenter.on_shorts_generated(self.video, self.out)
+        self.tasks.finish()
+        self.assertIsNone(self.runner.request)
+        waiting.pop()()
+        self.assertIsNotNone(self.runner.request)
 
     def test_searches_the_deaths_once_before_the_summary(self):
         from shorts_app.presenters.montage_presenter import SEARCHING_DEATHS
@@ -932,17 +960,36 @@ class DeathsShortTest(MontagePresenterTest):
         self.assertEqual(names, ["SHORT_13_montaje_resumen.mp4", "SHORT_13_montaje_fails.mp4"])
         self.assertIn("fails", job.args)
 
+    def test_what_does_not_fit_in_a_short_goes_in_another(self):
+        """Rezi (24 dic, Apex 77): «en fails y kills faltan algunos»."""
+        self.source.deaths_short = [_piece(100 * k, 100 * k + 60, kind="fallo") for k in range(1, 6)]
+        self.presenter.on_context_changed(self.video, self.out)
+        self.presenter.on_shorts_generated(self.video, self.out)
+        made = []
+        while self.runner.request is not None:
+            args = list(self.runner.request.args)
+            made.append((args[args.index("--nombre") + 1], sum(a.endswith(":fallo") for a in args)))
+            self.out.mkdir(exist_ok=True)
+            (self.out / made[-1][0]).write_bytes(b"mp4")
+            self.runner.request = None
+            self.runner.on_finished(0)
+        self.assertEqual(made[1:4], [("SHORT_13_montaje_fails.mp4", 2), ("SHORT_13_montaje_fails_2.mp4", 2),
+                                     ("SHORT_13_montaje_fails_3.mp4", 1)])
+
     def test_stops_before_a_loading_screen(self):
         from shorts_app.domain.deaths import deaths_short
         dead = [False] * 1000
         dead[185] = True                                     # gta3 9: carga tras «Mission failed» (3:04)
         self.assertEqual([(p.start, p.end) for p in deaths_short([184, 500], 1000, dead)], [(177, 185), (493, 502)])
 
-    def test_fits_in_a_minute(self):
-        from shorts_app.domain.deaths import SHORT_MAX, deaths_short
-        pieces = deaths_short(list(range(100, 3000, 100)), 5000)        # 29: no caben
-        self.assertLessEqual(sum(p.duration for p in pieces), SHORT_MAX)
-        self.assertEqual((pieces[0].peak, pieces[-1].peak), (100, 2900))   # repartidas, de principio a fin
+    def test_none_is_left_out(self):
+        """gta3 10: salían 11 de 17 para caber en un minuto; ahora todas, en los Shorts que hagan falta."""
+        from shorts_app.domain.deaths import deaths_short
+        from shorts_app.domain.montage import SHORT_LIMIT, split_shorts, total_seconds
+        deaths = list(range(100, 5000, 100))
+        shorts = split_shorts(deaths_short(deaths, 5000))
+        self.assertEqual([p.peak for short in shorts for p in short], deaths)
+        self.assertTrue(all(total_seconds(short) <= SHORT_LIMIT for short in shorts))
 
 
 class MultiPartShortsTest(unittest.TestCase):
@@ -1045,7 +1092,7 @@ class TooFewFailsTest(unittest.TestCase):
         from shorts_app.domain.montage import MontageOptions
         from shorts_app.services import montage_source as ms
         source = ms.SignalsMontageSource(lambda out, video: [])
-        analysis = mock.Mock(dead=[False] * 900)
+        analysis = mock.Mock(dead=[False] * 900, scenes=[])
         analysis.signals.hud = []
         analysis.scores.return_value, analysis.dead_runs.return_value = [1.0] * 900, []
         analysis.boss_deaths.return_value = []

@@ -1,5 +1,135 @@
 # Changelog
 
+## App 0.86.2 — 25 dic 2026 (títulos de GTA 3 #10)
+- Con el nombre del episodio sin escribir (« · GTA III #10») ya no queda un punto suelto en los títulos: salían
+  «Resumen · · GTA III #10» y «· GTA III #10 9» (`publishing.without_loose_separators`).
+- Una misión de una sola palabra («Decoy») da título a sus Shorts si se leyó en su cartel. Una palabra suelta que no
+  sale de un cartel de misión sigue sin valer.
+
+## Motor 3.38.1 + app 0.86.1 — 25 dic 2026 (menús en el resumen y los fails)
+- El mapa, «¿reintentar?» y la carga tras un fallo ya no se cuelan en el resumen ni en los fails: un rato sin HUD en el que
+  se corta el sonido es estar fuera del juego (`dead_time.away_ranges`). El cartel del fallo siempre se queda.
+
+## Motor 3.38.0 + app 0.86.0 — 25 dic 2026 (misiones: GTA 3 #10)
+Rezi: la descripción salía «Explorando / Cinemática / Explorando», y el resumen, los Shorts y los fails fallaban:
+- **Los nombres de misión salen de los carteles que ya se leen para los fails** (`domain/missions.py`): un título
+  entre comillas es una misión y el mismo título otra vez, un reintento. Antes dependían de la lectura de zonas,
+  que en este vídeo tarda más de una hora; con misiones ya no hace falta y se para.
+- **El resumen espera a las misiones** y enseña **cómo se supera cada una** (`services/mission_reader.py`: el cartel se
+  busca solo al final de cada misión). Una misión que se deja enseguida (cargar otra partida por error) no sale.
+- **Fails: salen todos.** Antes se quitaban los que no cabían en un minuto (11 de 17). Si el título de la misión vuelve a
+  salir y no se leyó ningún fallo entre medias, ese fallo también cuenta.
+- **Shorts:** el mapa de pausa (no suena nada) y un menú (imagen congelada) ya no pasan por cinemática. Sin peleas ni bajas
+  que lo digan, como mucho dos Shorts de acción por cada 15 minutos: 6 de 7 eran la misma misión.
+- El lector de texto ya no intenta enderezar textos: ponía boca abajo las letras de adorno.
+
+## Motor 3.37.0 + app 0.85.0 — 24 dic 2026 (el daño que haces)
+Rezi: mirar cómo detectan otros proyectos públicos y quedarse con la idea, sin copiar código. OverTrack lee
+el marcador de la partida de Apex; aquí se usa el de daño, con código propio y sin nada de Apex:
+- **Marcador de daño** (`planning/damage.py`): el número fijo de la esquina que solo sube. Si sube, le estás
+  dando a alguien, aunque sea con una escopeta o una granada, que ni suenan a ráfaga ni mueven el cargador.
+- Alarga una pelea mientras sigas haciendo daño y puede adelantar su principio, nunca retrasarlo.
+- No se lee nada más: ya estaba en la zona del registro de bajas. Los vídeos ya leídos siguen valiendo; para
+  que lo aprovechen hay que volver a leerlos (borrar su `.bajas.json`).
+
+## Motor 3.36.1 + app 0.84.3 — 24 dic 2026 (lo que sobraba en los Shorts de bajas)
+Rezi, del segundo Short de bajas de Apex 77: «los últimos 40 s creo que sobran». Eran curarse, registrar
+cajas y rematar a uno que ya había tumbado:
+- **Los tiros de otros no alargan una baja:** si tu cargador sigue igual, los disparos que suenan no son tuyos
+  (`ammo.still_seconds`, `Magazine`). Si vuelves a gastar balas en unos segundos, era una pausa y se sigue.
+  Solo en los Shorts de bajas; el resumen y los fails, igual.
+- **Rematar a quien ya habías tumbado no es otra baja** aunque el centro leyera mal su nombre.
+- Se reconoce «RE-KNOCKED» (volver a tumbar a quien habían levantado).
+- Los vídeos ya leídos valen: para que aproveche el cargador hay que volver a leerlos (borrar su `.bajas.json`).
+
+## App 0.84.2 — 24 dic 2026 (repaso)
+- **Ningún Short de bajas o fails pasa de 3 min:** una pelea más larga que un Short iba sola y YouTube no lo
+  habría tratado como Short. Ahora se parte en tramos seguidos y parecidos, sin perder ni un segundo (`split_shorts`).
+- Test que comprueba que el registro de bajas y la munición encajan bajo la franja central (si no, ffmpeg falla).
+- Dos tests creaban una app Qt sin widgets y, según el orden, tiraban Python en los tests de la vista.
+
+## App 0.84.1 — 24 dic 2026 (repaso: calendario de subidas)
+Probado con 4000 planes de subida al azar:
+- **Ningún día con más de un Short de más:** 7 Shorts a 5 al día salían todos el mismo día (a las 2:00 y las
+  5:00 también); ahora 4 y 3 (`day_loads`). Se mantiene «el día de más al principio» (10 a 3 = 4+3+3).
+- **Nunca antes del vídeo completo ya programado:** el Short de más del primer día podía salir antes que él.
+- Test de la animación del hueco del vídeo que fallaba a veces con toda la batería (contaba como salto el paso que se pasa de 1).
+
+## Motor 3.36.0 + app 0.84.0 — 24 dic 2026 (todas las bajas y todos los fails)
+Rezi, de Apex 77: «en fails y kills faltan algunos». La app encontraba casi todas, pero en el Short solo
+cabían 12 de 27 bajas. Con los indicadores que propuso él:
+- **Salen todas y enteras:** lo que no cabe en un Short va en otro (`…_bajas_2.mp4`, `…_fails_2.mp4`), los
+  menos posibles y de duración parecida (`montage.split_shorts`). En Publicar se titulan «(1)», «(2)»…
+- **Registro de bajas** (`planning/kill_feed.py`): tu nombre a la izquierda, baja tuya; a la derecha, te han
+  tumbado. El nombre no se pide: se deduce de los avisos del centro. Encuentra a quien remataste tras
+  tumbarlo un compañero, y que te vuelvan a tumbar nada más levantarte.
+- **Munición** (`planning/ammo.py`): si baja el cargador, estás disparando. Se suma a los disparos que se
+  oyen para saber dónde empieza y acaba una pelea.
+- Se lee en los mismos fotogramas que antes (una sola imagen con la franja del centro y las dos esquinas).
+  Los vídeos leídos con una versión anterior se vuelven a leer una vez.
+
+## App 0.83.0 — 23 dic 2026 (Apex 77)
+Revisado Apex 77 (2 h 11 min, 27 bajas), el primero largo tras los cambios de Apex 76:
+- **Capítulos:** tres partidas se llamaban «Apex · Legends»: el logo que sale en cada carga pasaba por el
+  modo. Un cartel que vuelve a salir al poco rato en casi todas las partidas es el logo. Si la espera a los
+  demás jugadores parece un menú, el modo se busca más atrás. Y ya no se pierde la partida a la que se entra
+  casi sin pasar por la sala (eran 10, no 9).
+- **Short de bajas:** peleas enteras; si no caben todas van menos, con preferencia por las de varias bajas
+  seguidas. Antes se acortaban todas (16 trozos de 8 s) y se quitaban algunas a voleo.
+- **Fails:** manda cuándo te tumban, no el cartel del puesto (el primero empezaba contigo ya en el suelo).
+- **Resumen:** dos momentos sin dejar de disparar entre ellos son la misma pelea, y un tiro suelto justo
+  después del último también cuenta (las escopetas no hacen ráfagas).
+- Apex 76: mismas partidas y mismos fails; algunas peleas duran unos segundos más.
+
+## App 0.82.2 — 23 dic 2026 (qué se publica y cuándo)
+Rezi, señalando el párrafo de inicio: «podrías mejorar el resumen? no se entiende nada».
+- Donde estaba el párrafo hay una tabla: una fila por cosa (vídeo completo, Shorts, resumen…) con su
+  fecha enfrente. Los avisos se siguen viendo; títulos, miniaturas, lista y etiquetas van en el «?».
+- Las fechas de los Shorts se dicen una vez («mié 6 y jue 7 ene, 20:00»), con el ritmo si añade algo.
+- El título vale también mientras sube, y la tabla se esconde mientras se crean los vídeos.
+- `domain/plan_overview.py` devuelve un `PlanOverview` (filas, avisos y detalles) en vez de frases;
+  lo pinta `ui/widgets/plan_list.py`. La pregunta de Publicar usa lo mismo (`as_lines`).
+
+## Motor 3.35.1 — 23 dic 2026 (repaso)
+- El aviso de poco espacio en el disco cuenta con el tamaño real de los vídeos de ahora (2 → 9 MB por
+  segundo). Con lo de antes, el resumen podía llenar el disco a medias.
+- Comprobado que GTA 3, NTE y Witcher eligen los mismos Shorts y los mismos trozos que antes.
+
+## App 0.82.1 — 23 dic 2026 (la pelea de una baja acaba cuando acaba)
+- Short de bajas: si te tumban en la misma pelea (≤ 10 s), el trozo llega hasta ahí en vez de cortar
+  mientras sigues disparando (Apex 76, 2:33).
+- Idea de Rezi, el **hitmarker**: mirado fotograma a fotograma en Apex 76, su grabación no lo pinta en
+  la mira; al acertar salen la barra de vida del rival y el número del daño. Los bordes siguen saliendo
+  de los disparos.
+
+## Motor 3.35.0 + app 0.82.0 — 23 dic 2026 (peleas enteras y calidad)
+Rezi, viendo Apex 76: «corta una baja», «se corta el fight», «empieza en medio», «en fails son muy pocos
+y el primero corta cuando me matan», «la calidad es inferior».
+- **Peleas enteras** (`domain/match_montage.py`): en juegos por partidas cada trozo empieza tras la
+  pausa más larga de antes y acaba cuando dejan de sonar disparos, no con segundos fijos.
+- **Más avisos del juego**: además de tus bajas se leen tus ayudas («ASSIST») y cuándo te tumban
+  («Knockdown Shield»). Las ayudas entran en el resumen; las caídas, en los fails. Los avisos leídos
+  con una versión anterior se leen otra vez (una vez por vídeo).
+- El resumen ya no rellena con ruidos que parecen tiroteos si la partida tiene avisos (una baliza).
+- **Calidad**: el resumen sale al alto del original (1440p) y todo se codifica con menos compresión
+  (NVENC cq 26 → 19, x264 crf 20 → 17). Los archivos ocupan más.
+
+## Motor 3.34.0 + app 0.81.0 — 23 dic 2026 (Apex 76)
+Avisado por Rezi: «todo muy mal» y el resumen «tiene mucha luz, está distinto».
+- **Color:** el resumen sale con el color del vídeo tal cual. El retoque «intenso» (contraste, brillo
+  alrededor de lo claro, viñeta) quemaba los escenarios claros. El montaje de peleas lo conserva.
+- **Mirar a un compañero no es jugar** (`planning/spectating.py`): la franja fija del modo espectador
+  pasaba por barra de jefe (3 «jefes») y 3 bajas de otro contaban como tuyas.
+- Un juego que anuncia tus bajas no tiene jefes ni escenas (el cuarto Short era el podio).
+- **Victorias:** «Champion / Campeón» cuenta como ganar; el resumen enseña cómo acaba cada una.
+- **Capítulos:** las partidas se leen lo primero y el resumen espera a saberlas (salía con «Jefe 1» y
+  «Explorando»). Fuera los falsos comienzos de partida por letreros del mapa; el modo es el que
+  comparten las partidas y cada mapa se escribe siempre igual.
+- **Fails:** con 3 partidas perdidas ya hay Short (antes 5) y se ve cuándo caes, aunque el cartel
+  salga minutos después.
+- **Voz:** una pista igual que la mezcla ya no pasa por tu voz (Whisper se inventaba frases). Los
+  análisis guardados se corrigen al leerlos, sin volver a analizar.
+
 ## App 0.80.2 — 23 dic 2026 (repaso)
 - Pedido por Rezi: repaso de lo hecho hoy (0.78.0 a 0.80.1). Arreglado:
   - En ventanas bajas los botones grandes se aplastaban a la mitad; ahora la página hace scroll.
