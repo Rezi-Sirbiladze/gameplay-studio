@@ -28,7 +28,7 @@ from .chapter_detector import boss_attempts, chapter_labels
 from ..domain.deaths import SAME_DEATH, all_deaths, death_pieces, deaths_short, fall_moments
 from ..domain.highlights import (INTRO_SEARCH, DARK_LEVEL, outro_piece, with_outro, with_reactions, BossFight, fight_cuts, intro_shots, scripted_summary, story_cuts,
                                  snap_to_words, summary_cuts)
-from ..domain.match_montage import KILL_KIND, Magazine, Moment, fall, fights_with, match_pieces, quiet_acts, to_the_fall, win, with_firing
+from ..domain.match_montage import KILL_KIND, Magazine, Moment, fall, fights_with, match_pieces, quiet_acts, to_the_fall, win, with_assists_before, with_firing
 from ..domain.matches import real_menus
 from ..domain.missions import with_passes, without
 from ..domain.montage import AUTO_KINDS, MIN_DEATHS_SHORT, MIN_LOST_MATCHES_SHORT, MontageKind, MontageOptions, MontagePiece, Range, dead_ranges, subtract, trim_away
@@ -142,7 +142,8 @@ class SignalsMontageSource(MontageSource):
         lost = [m for m in signs if not any(0 <= m.second - t <= SAME_DEATH for t in downs)]
         lost += [fall(t, next((s for s in falls if t <= s), 0)) for t in downs]
         if kind is MontageKind.KILLS:
-            own = [Moment(k.second, KILL_KIND) for k in notices.kills]
+            own = [Moment(t, KILL_KIND) for t in with_assists_before(
+                [k.second for k in notices.kills], [a.second for a in notices.assists or ()])]
             return fights_with(to_the_fall(own, lost), shots, stops, total,
                                Magazine(notices.firing or (), notices.still, notices.hits))
         if kind is MontageKind.DEATHS:

@@ -20,7 +20,7 @@ la app lo sube todo a tu canal y lo deja programado**.
   elige **«Ya está en YouTube (lo subí yo)»** y pega su enlace. La app lee su título y fecha,
   no lo vuelve a subir, pone ese enlace en los Shorts y no programa ningún Short antes de que
   se publique (si es un **estreno**, cuenta el día del estreno). Los capítulos los pegas tú en
-  su descripción («Copiar»): la app no edita vídeos ya subidos.
+  su descripción («Copiar»): la app no edita vídeos con fecha o públicos.
 - **Lista y etiquetas de cada juego**: sube tú el **primer capítulo** («NTE #1») con sus
   etiquetas y en la lista del juego. En los siguientes («NTE #2»…), la app busca en el canal el
   capítulo anterior y usa su lista y sus etiquetas para el capítulo, el resumen y los Shorts
@@ -82,7 +82,8 @@ YouTube solo deja subir con una «app» registrada a tu nombre en Google Cloud. 
   proyecto. Solo tu usuario de Windows puede leerla. **Después de elegirlo en la app, borra el
   JSON de Descargas.** No lo mandes por chat ni lo subas a ningún sitio.
 - Permisos que pide: **subir vídeos** y **ver tu cuenta de YouTube** (para leer el calendario).
-  No puede borrar, editar vídeos que ya existan, comentar ni tocar otros servicios de Google.
+  La app no borra ni comenta, y solo edita borradores (los que tú le digas en «Preparar borradores» y los que
+  «Subir todo» encuentre ya subidos).
 - El inicio de sesión es el estándar de Google para apps de escritorio: en tu navegador, con
   PKCE y un servidor que solo escucha en `localhost` mientras das permiso. La app nunca ve tu
   contraseña.
@@ -104,6 +105,23 @@ YouTube solo deja subir con una «app» registrada a tu nombre en Google Cloud. 
    confirmación. El progreso y el enlace de cada vídeo salen abajo; la columna «YouTube»
    abre cada vídeo subido (doble clic en «Abrir»).
 
+## Subirlo tú a mano: «Preparar borradores»
+
+Para cuando hay muchos vídeos y subirlos desde la app tarda demasiado (Rezi, 25 dic):
+
+1. Sube los archivos de la carpeta de salida en YouTube Studio, **sin cambiarles el nombre**, y déjalos en
+   **borrador** (o guardados como «Privado»: para la app es lo mismo).
+2. En inicio, con ese vídeo elegido, pulsa **«Preparar borradores»**. La app enseña los que reconoce, con su título y su
+   fecha. Si dices que sí, les pone título, descripción, etiquetas, lista, miniatura y fecha. Lo que tuvieran escrito
+   se sustituye.
+
+- Mejor todos de una vez: las fechas se reparten entre los que haya en ese momento.
+- Solo toca los que coinciden en nombre **y** tamaño exacto con un archivo de la salida. Los demás, los repetidos y los que
+  ya tienen fecha o son públicos se quedan como están.
+- Un vídeo rehecho después de subirlo pesa otra cosa: no se reconoce.
+- «Subir todo» también los mira: lo que ya esté en borrador lo completa en vez de subirlo otra vez.
+- Gasta unas 150 unidades de cuota por vídeo (unos 60 al día).
+
 ## Montajes viejos
 
 Un montaje más viejo que `informe_shorts.csv` es de otros Shorts (otra versión de la app): no se
@@ -120,9 +138,9 @@ Configuración › Montajes.
   son ~3 h. Sube a trozos de 32 MB y reintenta solo si se corta un momento.
 - Por eso el primer día es, como pronto, **mañana**: el hueco de hoy podría pasar mientras se sube.
 - Los capítulos solo se ven en YouTube si cumplen sus reglas (la app avisa antes de subir).
-- No toca nada de lo que ya está en el canal: solo sube vídeos nuevos, les pone miniatura y los
-  añade a la lista. El permiso de listas (`youtube.force-ssl`, el único que YouTube admite
-  para eso) permitiría más, pero la app no borra ni edita nada.
+- De lo que ya está en el canal solo toca los borradores que reconoce: sube vídeos nuevos, les pone miniatura
+  y los añade a la lista. El permiso de listas (`youtube.force-ssl`, el único que YouTube admite
+  para eso) permitiría más, pero la app no borra nada ni edita lo programado o publicado.
 
 ## Arquitectura
 

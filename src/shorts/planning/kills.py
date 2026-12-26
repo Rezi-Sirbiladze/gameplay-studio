@@ -23,7 +23,10 @@ NOT_A_RIVAL = ("by", "por", "anenemy", "enemy", "enemies", "unenemigo", "squad")
 VERB_MATCH = 0.88          # parecido mínimo del verbo (0-1)
 MIN_RIVAL = 2              # letras del nombre del rival
 SAME_KILL = 60             # s: el mismo rival dentro de esto es la misma baja (derribo y remate)
+HUD_BEFORE = 3             # s seguidos con tu HUD justo antes de un aviso: jugabas tú
 SAME_NAME = 0.75           # parecido entre dos lecturas del mismo nombre
+SAME_FALLEN = 0.65         # basta con esto entre el derribo y su remate: un nombre con cifras se lee cada vez de una forma
+                           # (Apex 78, 49:58: contaban dos, como «VERDHRNU52» y «VERDKROJ52», nombres inventados)
 
 
 # Lo que pone el juego cuando te tumban a ti y aún pueden levantarte (compacto).
@@ -107,7 +110,7 @@ def kills(readings: Iterable[Tuple[float, Sequence[str]]],
     for second, lines in sorted(readings, key=lambda r: r[0]):
         for rival in filter(None, map(rival_of, lines)):
             same = next((i for i in range(len(found) - 1, -1, -1)
-                         if second - last[i] <= SAME_KILL and alike(rival, found[i].rival)), None)
+                         if second - last[i] <= SAME_KILL and alike(rival, found[i].rival, SAME_FALLEN)), None)
             if same is None:
                 found.append(Kill(int(second), rival))
                 last.append(second)
@@ -118,8 +121,15 @@ def kills(readings: Iterable[Tuple[float, Sequence[str]]],
 
 def own_kills(found: Iterable[Kill], hud: Sequence[float], level: float, around: int) -> List[Kill]:
     """Las tuyas: con tu HUD a la vista. Mirando a otro, o en la repetición de cómo caes, el aviso
-    también sale, pero tapan el HUD tarjetas y letreros."""
-    return [k for k in found if hud_shown(hud, k.second, around) >= level]
+    también sale, pero tapan el HUD tarjetas y letreros. Manda lo de justo antes: el HUD puede irse
+    enseguida (Apex 78, 35:29: la tercera baja de la pelea no contaba) o volver (29:19: la baja era de un
+    compañero al que miraba, un segundo antes de reaparecer)."""
+    def yours(second: int) -> bool:
+        before = hud[max(0, second - HUD_BEFORE):second]
+        if before and sum(before) / len(before) < level:
+            return False
+        return hud_shown(hud, second, around) >= level or (len(before) == HUD_BEFORE and min(before) >= level)
+    return [k for k in found if yours(k.second)]
 
 
 def hud_shown(hud: Sequence[float], second: int, around: int) -> float:
@@ -128,8 +138,8 @@ def hud_shown(hud: Sequence[float], second: int, around: int) -> float:
     return sum(near) / len(near) if near else 0.0
 
 
-def alike(a: str, b: str) -> bool:
-    return a in b or b in a or SequenceMatcher(None, a, b).ratio() >= SAME_NAME
+def alike(a: str, b: str, level: float = SAME_NAME) -> bool:
+    return a in b or b in a or SequenceMatcher(None, a, b).ratio() >= level
 
 
 def compact(text: str) -> str:

@@ -21,13 +21,17 @@ class UploadProgressParser:
         text = line.strip()
         if match := _ITEM.match(text):
             number, total, title = match.groups()
-            self._stage = f"Subiendo {number} de {total}: {title}"
+            draft = title.startswith("Borrador «")        # ya está en el canal: no se sube, se completa
+            self._stage = (f"Preparando {number} de {total}: {title[len('Borrador '):]}" if draft
+                           else f"Subiendo {number} de {total}: {title}")
             return Progress(self._stage, self._percent)
         if match := _PERCENT.match(text):
             self._percent = min(int(match.group(1)), 100)
             return Progress(f"{self._stage} ({match.group(2)} %)", self._percent)
         if text.startswith("Ya estaba subido"):
             return Progress(f"{self._stage} (ya estaba subido)", self._percent)
+        if text.startswith("Esperando a que YouTube procese"):      # hasta varios minutos, ya todo subido
+            return Progress(text, None)
         if text.startswith("Terminado:"):
             return Progress(text, 100)
         return None

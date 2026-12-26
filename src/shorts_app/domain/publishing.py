@@ -137,6 +137,7 @@ class UploadItem:
     thumbnail: Optional[Path] = None         # vídeo largo: su miniatura (se pone tras subirlo)
     tags: Tuple[str, ...] = ()               # etiquetas de YouTube
     thumbnail_at: Optional[float] = None     # Shorts y montajes: segundo del propio vídeo para la miniatura
+    video_id: str = ""                       # ya está en el canal, en borrador: se completa en vez de subirlo
 
 
 @dataclass(frozen=True)
@@ -214,6 +215,36 @@ class PublishDraft:
 
     def with_choice(self, name: str, **changes) -> "PublishDraft":
         return replace(self, choices={**self.choices, name: replace(self.choice(name), **changes)})
+
+
+# --- borradores del canal --------------------------------------------------------------------
+@dataclass(frozen=True)
+class ChannelDraft:
+    """Un vídeo privado y sin fecha del canal: un borrador de YouTube Studio (la API no los
+    distingue de uno guardado como «Privado»; Rezi, 25 dic: subirlos a mano va más rápido)."""
+
+    video_id: str
+    title: str
+    file_name: str = ""            # nombre y bytes del archivo que se subió ("" = YouTube aún no lo dice)
+    size: int = 0
+
+
+@dataclass(frozen=True)
+class DraftMatches:
+    found: Dict[Path, ChannelDraft] = field(default_factory=dict)
+    repeated: Tuple[Path, ...] = ()          # subidos a mano más de una vez: no se sabe cuál vale
+
+
+def match_drafts(sizes: Mapping[Path, int], drafts: Iterable[ChannelDraft]) -> DraftMatches:
+    """Qué borrador es cada archivo: mismo nombre y mismos bytes exactos. Lo que no coincide en
+    las dos cosas no se toca (un Short rehecho se llama igual, pero pesa otra cosa)."""
+    by_file: Dict[Tuple[str, int], List[ChannelDraft]] = {}
+    for draft in drafts:
+        if draft.file_name and draft.size > 0:
+            by_file.setdefault((draft.file_name.casefold(), draft.size), []).append(draft)
+    same = {file: by_file.get((file.name.casefold(), size), []) for file, size in sizes.items()}
+    return DraftMatches({file: found[0] for file, found in same.items() if len(found) == 1},
+                        tuple(file for file, found in same.items() if len(found) > 1))
 
 
 # --- calendario ----------------------------------------------------------------------------

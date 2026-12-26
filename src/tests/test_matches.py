@@ -6,7 +6,7 @@ from pathlib import Path
 
 from shorts.analysis import VideoSignals
 from shorts.analysis.audio import audio_roles
-from shorts.analysis.kill_reader import KillReader, blocks_to_read, has_gunfire, save_notices, saved_notices
+from shorts.analysis.kill_reader import PartialReadings, KillReader, blocks_to_read, has_gunfire, save_notices, saved_notices
 from shorts.config import DetectionSettings, KillSettings, ScoringSettings, SelectionSettings
 from shorts.detection import EventDetector
 from shorts.planning import ClipPlanner
@@ -90,13 +90,27 @@ class KillTextTest(unittest.TestCase):
         self.assertEqual([k.second for k in found], [10, 31])
 
 
+    def test_a_name_misread_twice_is_one_kill(self):
+        """Apex 78, 49:58: contaban dos y salía un Short de una «racha» de una sola baja."""
+        found = kills([(2998, ["KNOCKED DOWN VERDHRNU52+150"]), (3011, ["ELIMINATED VERDKROJ52"])])
+        self.assertEqual([k.second for k in found], [2998])
+
     def test_the_ones_you_watch_are_not_yours(self):
         hud = [0.7] * 100 + [0.4] * 100      # 100 en adelante: viendo jugar a otro
         self.assertEqual(own_kills([Kill(50), Kill(150)], hud, 0.47, 4), [Kill(50)])
 
 
+    def test_your_hud_going_right_after_does_not_lose_it(self):
+        """Apex 78, 35:29: la tercera baja de la pelea, un segundo antes de abrir un menú. En la repetición de
+        cómo caes, el HUD ya se había ido antes del aviso."""
+        hud = [0.72 if t < 50 else 0.1 for t in range(100)]
+        self.assertEqual(own_kills([Kill(49), Kill(52)], hud, 0.47, 4), [Kill(49)])
+        back = [0.43 if t < 50 else 0.8 for t in range(100)]          # 29:19: mirando a otro, y reaparece
+        self.assertEqual(own_kills([Kill(50), Kill(60)], back, 0.47, 4), [Kill(60)])
+
+
 class KillReaderTest(unittest.TestCase):
-    def reader(self, lines, seen):
+    def reader(self, lines, seen, log=lambda line: None):
         class Ffmpeg:
             def sample_frames(self, video, directory, start, length, width, keyframes, every, args, crop, corners):
                 directory.mkdir(parents=True, exist_ok=True)
@@ -110,7 +124,44 @@ class KillReaderTest(unittest.TestCase):
         return KillReader(Ffmpeg(), KillSettings(probe_blocks=2, workers=1),
                           read_boxes=lambda image: [t if isinstance(t, TextBox) else TextBox(t, 100, 200, 300, 212)
                                                     for t in lines.get(int(image.stem), [])],
-                          log=lambda line: None)
+                          log=log)
+
+    def test_what_was_read_is_not_read_again(self):
+        """Apex 78 (25 dic): parar a medias tiraba toda la lectura de las bajas."""
+        lines = {250: ["KNOCKED DOWN Fulano +150", TextBox("25", 560, 300, 585, 325)], 20: ["ELIMINATED Mengana"]}
+        loud = [-10.0 if 240 <= t < 360 else -30.0 for t in range(600)]
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "v.mkv"
+            video.write_bytes(b"x")
+            seen, log = [], []
+
+            def read(settings=KillSettings()):
+                seen.clear(), log.clear()
+                return self.reader(lines, seen, log.append).read(
+                    video, [True] * 600, loud, [0.8] * 600, partial=PartialReadings(Path(tmp), video, settings))
+            whole = read()
+            self.assertEqual((len(seen), log[0], log[-1]),
+                             (10, "  Tus bajas: 0/10 trozos leídos.", "  Tus bajas: 10/10 trozos leídos."))
+            file = Path(tmp) / ".cache" / "v.bajas_a_medias.jsonl"
+            text = file.read_text(encoding="utf-8").splitlines()
+            file.write_text("\n".join(text[:5]) + "\n" + text[5][:20], encoding="utf-8")     # parado escribiendo el 5.º
+            self.assertEqual(read(), whole)
+            self.assertEqual((len(seen), log[0]), (6, "  Tus bajas: 4/10 trozos leídos."))
+            self.assertEqual(read(), whole)                       # y lo de detrás de la línea cortada también vale
+            self.assertEqual(seen, [])
+            read(KillSettings(every=4.0))                         # leído de otra manera: no vale
+            self.assertEqual(len(seen), 10)
+            video.write_bytes(b"otro")
+            read()
+            self.assertEqual(len(seen), 10)
+
+    def test_after_shooting_it_also_looks_in_between(self):
+        """Apex 78, 35:29 y 1:51:23: el aviso se tapa antes de 2 s y caía entre dos lecturas."""
+        lines = {250: ["KNOCKED DOWN Fulano +150"], 275: ["KNOCKED DOWN Mengana +150"], 295: ["KNOCKED DOWN Zutano"]}
+        loud = [-10.0 if 240 <= t < 360 else -30.0 for t in range(600)]
+        shots = [3 if t == 274 else 0 for t in range(600)]
+        found = self.reader(lines, []).read(Path("v.mkv"), [True] * 600, loud, [0.8] * 600, shots)
+        self.assertEqual([k.second for k in found.kills], [250, 275])      # sin disparos no se mira: es lento
 
     def test_without_kills_where_it_is_loud_it_stops(self):
         seen = []
@@ -267,6 +318,20 @@ class KillShortsTest(unittest.TestCase):
         hud = [0.0 if 1012 <= t < 1100 else 0.8 for t in range(3000)]
         clip = next(c for c in self.plan([996, 1000, 1500, 2000], hud) if c.start < 1000 < c.end)
         self.assertLessEqual(clip.end, 1012)
+
+    def test_the_streak_is_whole(self):
+        """Rezi (Apex 78, accion03): «se corta, falta otro kill»: la tercera era 19 s después."""
+        clip = next(c for c in self.plan([1000, 1008, 1027, 1500, 2000]) if c.start < 1000 < c.end)
+        self.assertGreater(clip.end, 1029)
+        self.assertLessEqual(clip.start, 994)
+        far = next(c for c in self.plan([1000, 1008, 1060, 1500, 2000]) if c.start < 1000 < c.end)
+        self.assertLess(far.end, 1060)
+
+    def test_a_menu_right_after_does_not_take_the_kill_away(self):
+        hud = [0.0 if 1028 <= t < 1100 else 0.8 for t in range(3000)]
+        clip = next(c for c in self.plan([1000, 1008, 1027, 1500, 2000], hud) if c.start < 1000 < c.end)
+        self.assertGreaterEqual(clip.end, 1029)
+        self.assertLessEqual(clip.end, 1031)
 
     def test_without_kill_notices_nothing_changes(self):
         self.assertTrue(any(500 <= c.start < 700 for c in self.plan([])))
@@ -757,6 +822,11 @@ class WholeFightsTest(unittest.TestCase):
         with mock.patch.object(ms, "saved_notices", lambda o, v: found):
             pieces = source.pieces(Path("v"), Path("o"), MontageOptions(kind=MontageKind.KILLS))
         self.assertEqual([p.end for p in pieces], [108, 303, 503, 703])
+
+    def test_the_assists_that_start_the_fight_are_in(self):
+        """Rezi (Apex 78, montaje de bajas 6, 1:44): empezaba después de las dos ayudas de esa pelea."""
+        from shorts_app.domain.match_montage import with_assists_before
+        self.assertEqual(with_assists_before([152, 160], [40, 120, 165, 400]), [120, 152, 160])
 
     def test_two_moments_with_shots_all_along_are_one_fight(self):
         """Apex 77, 7:34: el trozo llegaba a su tope disparando y el siguiente empezaba 13 s después."""

@@ -118,7 +118,8 @@ class FakeMontageView:
     def set_can_create_all(self, enabled): self.can_create_all = enabled
     def show_result(self, path, text): self.result = (path, text)
     def set_running(self, running): self.running = running
-    def show_progress(self, progress): pass
+    stages = ()
+    def show_progress(self, progress): self.stages += (progress.stage,)
     def append_log(self, line): self.log.append(line)
     def clear_log(self): self.log.clear()
     def show_error(self, message): self.errors.append(message)
@@ -799,11 +800,14 @@ class SummaryDeathsTest(unittest.TestCase):
 
     def test_the_summary_waits_for_the_chapters(self):
         """Apex 76: salía con «Explorando» y «Jefe 1» porque las partidas se leían después."""
+        from shorts_app.presenters.montage_presenter import STAGE_CHAPTERS, STAGE_SEARCHING
         waiting = []
         self.presenter._when_chapters_ready = waiting.append
         self.presenter.on_context_changed(self.video, self.out)
         self.presenter.on_shorts_generated(self.video, self.out)
+        self.assertEqual(self.view.stages, (STAGE_SEARCHING,))       # en cada espera se ve qué hace
         self.tasks.finish()
+        self.assertEqual(self.view.stages, (STAGE_SEARCHING, STAGE_CHAPTERS))
         self.assertIsNone(self.runner.request)
         waiting.pop()()
         self.assertIsNotNone(self.runner.request)

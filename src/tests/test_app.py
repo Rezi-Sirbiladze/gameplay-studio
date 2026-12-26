@@ -140,6 +140,26 @@ class ProgressParserTest(unittest.TestCase):
         last = parser.feed("  0:12:30 (30 s) -> C.mp4")
         self.assertEqual(last, Progress("3 de 3 clips hechos (h264_nvenc)", 100))
 
+    def test_a_finished_step_never_stays_at_100(self):
+        """Rezi (25 dic, Apex 78): media hora en «Analizando el vídeo… 100 %» mientras leía las bajas."""
+        feed = ProgressParser().feed
+        self.assertEqual(feed("    100 %"), Progress("Terminando el análisis…", None))
+        self.assertEqual(feed("  Usando el análisis guardado (caché)."), Progress("Usando el análisis guardado…", None))
+        self.assertEqual(feed("  Buscando tus bajas en pantalla..."), Progress("Leyendo tus bajas en pantalla…", None))
+        self.assertEqual(feed("  Tus bajas: 73/146 trozos leídos."), Progress("Leyendo tus bajas: 73 de 146", 50))
+        for line in ("  Tus bajas: 146/146 trozos leídos.", "  Tus bajas: 27 en 0:38:10.", "  Tus bajas: 27 (ya leídas)."):
+            self.assertEqual(feed(line), Progress("Eligiendo los mejores momentos…", None), line)
+        self.assertEqual(feed("  Pasando tu voz a texto (pista 3)..."), Progress("Pasando tu voz a texto…", None))
+        self.assertEqual(feed("  Tu voz: 40 %"), Progress("Pasando tu voz a texto…", 40))
+        self.assertIsNone(feed("  Tu voz: 100 %").percent)
+        self.assertIsNone(feed("  Paso: Transiciones (24/24)").percent)       # queda unirlo todo
+        self.assertEqual(feed("  Uniendo 12 trozos…"), Progress("Uniendo los trozos…", None))
+
+    def test_waiting_for_youtube_is_said(self):
+        from shorts_app.services.upload_progress import UploadProgressParser
+        line = "Esperando a que YouTube procese 3 vídeos para ponerles la miniatura…"
+        self.assertEqual(UploadProgressParser().feed(line), Progress(line, None))
+
     def test_several_videos_and_unknown_lines(self):
         parser = ProgressParser()
         self.assertTrue(parser.feed("[2/3] b.mkv").stage.startswith("Vídeo 2 de 3"))

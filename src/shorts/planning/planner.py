@@ -23,7 +23,7 @@ from typing import FrozenSet, List, Optional, Sequence, Tuple
 from ..analysis import VideoSignals
 from ..config import DetectionSettings, ScoringSettings, SelectionSettings
 from ..detection import EventDetector, Interval, split_by_flag
-from .action import ActionScorer, avoid_cutting_speech, avoid_cutting_words, percentile_ranks
+from .action import ActionScorer, avoid_cutting_speech, avoid_cutting_words, keep_kills, percentile_ranks
 from .boss import BossClipBuilder
 from .dead_time import DeadTime, lit_change
 from .fights import fighting_seconds, playing_seconds
@@ -103,7 +103,8 @@ class ClipPlanner:
             best = [avoid_cutting_words(clip, words, self._s.speech_snap + WORD_EXTRA_SNAP, signals.duration)
                     for clip in best]
             trim = [d or (t < len(fades) and fades[t]) for t, d in enumerate(dead)]
-            clips += [self._dead_time.trim_edges(clip, trim) for clip in best]
+            clips += [keep_kills(self._dead_time.trim_edges(clip, trim), clip, kills if by_kills else ())
+                      for clip in best]
         return self._selector.select(clips)
 
     def _room(self, clips: List[Clip], exclaimed: Sequence[bool], kills: Sequence[int] = ()) -> int:

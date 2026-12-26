@@ -23,7 +23,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError, ResumableUploadError
 from googleapiclient.http import MediaFileUpload
 
-from ...domain.publishing import (SHORT_MAX_SECONDS, ExistingVideo, PlaylistTarget, ScheduledVideo, UploadItem,
+from ...domain.publishing import (SHORT_MAX_SECONDS, ChannelDraft, ExistingVideo, PlaylistTarget, ScheduledVideo, UploadItem,
                                   previous_chapter)
 from ..contracts import PublishError, PublishStopped, VideoUploader
 
@@ -159,6 +159,35 @@ class YouTubeApi(VideoUploader):
                 on_progress(progress.resumable_progress, total)
         on_progress(total, total)
         return response["id"]
+
+    # --- borradores (subidos a mano) -----------------------------------------------------------
+    def channel_drafts(self) -> List[ChannelDraft]:
+        return self.drafts_among(self.recent_videos())
+
+    def drafts_among(self, items: Iterable[dict]) -> List[ChannelDraft]:
+        """El nombre y el peso del archivo solo los da `fileDetails`, y solo al dueño (1 unidad)."""
+        ids = [item["id"] for item in items if is_draft(item)]
+        found: List[dict] = []
+        for batch in _batches(ids, 50):
+            found += self._call(self._youtube.videos().list(part=_DRAFT_PARTS, id=",".join(batch))).get("items", [])
+        return [_channel_draft(item) for item in found if is_draft(item)]
+
+    def complete_draft(self, item: UploadItem) -> None:
+        """Se vuelve a leer justo antes de escribir (50 unidades): `videos.update` borra lo que no
+        se le manda, y mientras tanto pudo publicarse o cambiarse a mano en Studio."""
+        found = self._call(self._youtube.videos().list(part=_DRAFT_PARTS, id=item.video_id)).get("items", [])
+        if not found:
+            raise PublishError("ese borrador ya no está en el canal.")
+        draft = _channel_draft(found[0])
+        if not is_draft(found[0]):
+            raise PublishError("ya no es un borrador (tiene fecha o es público): no se toca.")
+        if (draft.file_name.casefold(), draft.size) != (item.file.name.casefold(), item.file.stat().st_size):
+            raise PublishError("el borrador no es de este archivo: no se toca.")
+        body = update_body(item, found[0])
+        answer = self._call(self._youtube.videos().update(part=",".join(k for k in body if k != "id"), body=body))
+        when = answer.get("status", {}).get("publishAt")
+        if item.publish_at and (not when or parse_api_time(when) != item.publish_at.replace(second=0, microsecond=0)):
+            raise PublishError("YouTube guardó los textos pero no la fecha: prográmalo en YouTube Studio.")
 
     def set_thumbnail(self, video_id: str, image: Path) -> None:
         media = MediaFileUpload(str(image), mimetype="image/jpeg")
@@ -298,6 +327,34 @@ def insert_body(item: UploadItem) -> dict:
         snippet["tags"] = list(item.tags)
     return {"snippet": snippet, "status": status,
             "paidProductPlacementDetails": {"hasPaidProductPlacement": False}}
+
+
+_DRAFT_PARTS = "snippet,status,liveStreamingDetails,fileDetails"
+# `videos.update` borra lo que no se le manda de cada parte: esto se deja como estaba en el borrador.
+_KEPT_SNIPPET = ("defaultLanguage", "defaultAudioLanguage")
+_KEPT_STATUS = ("license", "embeddable", "publicStatsViewable")
+
+
+def update_body(item: UploadItem, current: dict) -> dict:
+    """Lo mismo que al subirlo la app, conservando del borrador lo que la app no decide."""
+    body = insert_body(item)
+    for part, kept in (("snippet", _KEPT_SNIPPET), ("status", _KEPT_STATUS)):
+        body[part].update({key: current[part][key] for key in kept if key in current.get(part, {})})
+    return {"id": item.video_id, **body}
+
+
+def is_draft(item: dict) -> bool:
+    """Privado, sin fecha y sin estreno ni directo: YouTube no dice si es «Borrador» o «Privado»
+    (comprobado en el canal de Rezi, 25 dic 2026)."""
+    status = item.get("status", {})
+    return (status.get("privacyStatus") == "private" and not status.get("publishAt")
+            and not item.get("liveStreamingDetails"))
+
+
+def _channel_draft(item: dict) -> ChannelDraft:
+    details = item.get("fileDetails", {})
+    return ChannelDraft(item["id"], item.get("snippet", {}).get("title", ""), str(details.get("fileName", "")),
+                        int(details.get("fileSize", 0) or 0))
 
 
 def publish_moment(item: dict) -> Optional[datetime]:

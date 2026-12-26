@@ -20,6 +20,17 @@ _CLIP_LINE = re.compile(r"^\d+:\d{2}:\d{2} \(\d+ s\) -> (.+)$")   # clip termina
 _CLIP_ERROR = re.compile(r"^ERROR en (.+?):")                         # clip fallido (cuenta como hecho)
 _ENCODER = re.compile(r"^Codificador:\s+(\S+)")
 _STEP = re.compile(r"^Paso: (.+?) \((\d+)/(\d+)\)$")            # paso de un programa por partes (montajes)
+_KILLS = re.compile(r"^Tus bajas: (\d+)/(\d+) trozos leídos")
+_VOICE = re.compile(r"^Tu voz: (\d{1,3}) %$")
+# Acaba un paso y lo siguiente no dice nada hasta que termina: se cuenta qué viene ahora, sin
+# porcentaje. Un «100 %» quieto parece colgado (Rezi, 25 dic, Apex 78: media hora así).
+_CHOOSING = "Eligiendo los mejores momentos…"
+_STAGES = (("Buscando tus bajas", "Leyendo tus bajas en pantalla…"), ("Pasando tu voz a texto", "Pasando tu voz a texto…"),
+           ("Usando el análisis guardado", "Usando el análisis guardado…"), ("Trozos hechos:", "Terminando el análisis…"),
+           ("Voz pasada a texto", _CHOOSING), ("Tus bajas:", _CHOOSING), ("Tu voz: usando", _CHOOSING),
+           ("Uniendo ", "Uniendo los trozos…"))
+_AFTER_STEP = {"Quitando negros": "Montando: efectos…", "Efectos": "Montando: uniendo los trozos…",
+               "Transiciones": "Montando: uniendo los trozos…"}
 _STEP_START = re.compile(r"^Montando (\d+) trozos")
 
 
@@ -47,9 +58,19 @@ class ProgressParser:
         if text.startswith("Duración:"):
             return Progress(f"{self._prefix}Analizando el vídeo…", 0)
         if match := _ANALYSIS_PERCENT.match(text):
-            return Progress(f"{self._prefix}Analizando el vídeo…", min(int(match.group(1)), 100))
-        if text.startswith("Usando el análisis guardado"):
-            return Progress(f"{self._prefix}Usando el análisis guardado", 100)
+            percent = int(match.group(1))
+            return Progress(f"{self._prefix}Analizando el vídeo…", percent) if percent < 100 \
+                else Progress(f"{self._prefix}Terminando el análisis…", None)
+        if match := _KILLS.match(text):
+            done, total = int(match.group(1)), max(1, int(match.group(2)))
+            return Progress(f"{self._prefix}Leyendo tus bajas: {done} de {total}", int(100 * done / total)) \
+                if done < total else Progress(f"{self._prefix}{_CHOOSING}", None)
+        if match := _VOICE.match(text):
+            percent = int(match.group(1))
+            return Progress(f"{self._prefix}Pasando tu voz a texto…", percent if percent < 100 else None)
+        for start, stage in _STAGES:
+            if text.startswith(start):
+                return Progress(f"{self._prefix}{stage}", None)
         if match := _CLIPS.match(text):
             self._total_clips = sum(int(n) for n in _CLIP_COUNT.findall(match.group(1)))
             return Progress(f"{self._prefix}{self._total_clips} clips encontrados", 0)
@@ -63,6 +84,8 @@ class ProgressParser:
             return Progress(f"Montando {match.group(1)} trozos: efectos…", 0)
         if match := _STEP.match(text):
             label, done, total = match.group(1), int(match.group(2)), max(1, int(match.group(3)))
+            if done >= total and label in _AFTER_STEP:
+                return Progress(_AFTER_STEP[label], None)
             return Progress(f"Montando: {label.lower()} {done} de {total}", min(100, int(100 * done / total)))
         if text.startswith("Terminado:"):
             return Progress("Terminado", 100)

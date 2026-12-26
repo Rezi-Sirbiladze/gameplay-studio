@@ -30,6 +30,7 @@ JOIN = 4                 # s: dos trozos más cerca que esto son uno
 BRIDGE = 16              # s: y hasta aquí, si entre los dos no dejas de disparar (Apex 77, 7:34 del resumen)
 LONG_STOP = 3            # s: un menú más corto que esto (un vistazo al mapa) no parte la pelea
 FALL_AFTER = 5           # s desde que te tumban: se ve qué ha pasado
+SAME_RIVALS = 45         # s: una ayuda tuya hasta este rato antes de una baja es el principio de esa pelea
 SAME_FIGHT = 10          # s: una baja y una caída más cerca que esto son la misma pelea
 WIN_AFTER = 5            # s del cartel de campeón
 
@@ -113,6 +114,12 @@ def to_the_fall(kills: Sequence[Moment], falls: Sequence[Moment]) -> List[Moment
     def until(kill: Moment) -> int:
         return max((f.until for f in falls if 0 <= f.second - kill.second <= SAME_FIGHT), default=kill.until)
     return [replace(kill, until=until(kill)) for kill in kills]
+
+
+def with_assists_before(kills: Sequence[int], assists: Sequence[int]) -> List[int]:
+    """Tus bajas y las ayudas con las que empezó su pelea. Rezi (Apex 78, montaje de bajas 6, 1:44): el trozo
+    «empieza después de kills»: dos rivales a los que él dio y remató un compañero, y luego sus dos bajas."""
+    return sorted({*kills, *(a for a in assists if any(0 <= k - a <= SAME_RIVALS for k in kills))})
 
 
 def quiet_acts(chapters: Sequence[int], moments: Sequence[Moment], fights: Sequence[Range],

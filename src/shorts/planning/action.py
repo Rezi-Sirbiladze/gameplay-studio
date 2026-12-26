@@ -58,6 +58,8 @@ class ActionScorer:
                 continue                 # una pelea, un Short (el mejor rato): mejor pocos y buenos
             if by_noise and self._crowded(clip, chosen, exclaimed):
                 continue
+            if len(kills) >= self._s.kills_min:
+                clip = whole_streak(clip, kills, self._s, len(loudness_db))
             if not any(clip.overlaps(other, self._s.min_gap) for other in (*taken, *chosen)):
                 chosen.append(clip)
         return chosen
@@ -170,6 +172,38 @@ class ActionScorer:
                 + self._s.weight_kill * min(1.0, killed / max(self._s.kills_full, 1)), 4))
             for start, loud, sustained, scene_total, reacted, said, killed in raw
         ]
+
+
+def whole_streak(clip: Clip, kills: Sequence[int], settings: ScoringSettings, total: int) -> Clip:
+    """El tramo alargado para que se vean también las bajas de antes y de después de la misma racha."""
+    s, ordered = settings, sorted(kills)
+    start, end = clip.start, clip.end
+    shown = [k for k in ordered if start <= k < end]
+    if not shown:
+        return clip
+    first, last = shown[0], shown[-1]
+    start, end = min(start, max(0, first - s.kill_lead)), max(end, min(total, last + s.kill_tail + 1))
+    for kill in (k for k in ordered if k > last):
+        longer = max(end, min(total, kill + s.kill_tail + 1))
+        if kill - last > s.streak_gap or longer - start > s.streak_max:
+            break
+        last, end = kill, longer
+    for kill in (k for k in reversed(ordered) if k < first):
+        sooner = min(start, max(0, kill - s.kill_lead))
+        if first - kill > s.streak_gap or end - sooner > s.streak_max:
+            break
+        first, start = kill, sooner
+    return replace(clip, start=start, end=end)
+
+
+def keep_kills(clip: Clip, whole: Clip, kills: Sequence[int], seen: int = 2) -> Clip:
+    """`clip` es `whole` sin los menús de los bordes: que no se lleven por delante una baja (con `seen` s
+    para verla). Apex 78, 35:29: el HUD se va un segundo después."""
+    shown = [k for k in kills if whole.start <= k < whole.end]
+    if not shown:
+        return clip
+    return replace(clip, start=max(whole.start, min(clip.start, min(shown) - seen)),
+                   end=min(whole.end, max(clip.end, max(shown) + 1 + seen)))
 
 
 SPEAKING_DB = -50.0     # la voz suena (igual que `analysis.audio.SOUND_DB`)

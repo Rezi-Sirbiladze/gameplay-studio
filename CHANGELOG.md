@@ -1,5 +1,30 @@
 # Changelog
 
+## App 0.89.0 — 26 dic 2026 (preparar borradores)
+Rezi: de un vídeo de 3 h salen muchas cosas y subirlas desde la app tarda; prefiere subirlas a mano y que la app las complete.
+- **Botón «Preparar borradores» en inicio:** busca en el canal los borradores de este vídeo, enseña cuáles son y qué día
+  saldrían y, si dices que sí, les pone título, descripción, etiquetas, lista, miniatura y fecha. No sube nada.
+- **Los reconoce por el nombre del archivo y su tamaño exacto** (`publishing.match_drafts`). Si no coinciden los dos, si está
+  repetido o si ya tiene fecha o es público, no se toca; se vuelve a comprobar justo antes de escribir.
+- **«Subir todo» ya no repite lo subido a mano:** si un vídeo ya está en borrador, lo completa en vez de subirlo otra vez.
+
+## Motor 3.40.0 + app 0.88.0 — 26 dic 2026 (bajas que faltaban)
+Rezi (Apex 78): «accion3 se corta, falta otro kill», y trozos de los Shorts de bajas que empiezan justo después de una.
+- **Avisos de baja que duran poco:** se miraba la pantalla cada 2 s y alguno se tapa antes (el inventario, otro menú). Tras
+  los disparos se mira también el segundo de en medio (`kill_reader.closer_seconds`). Leer las bajas tarda más.
+- **Una baja justo antes de que se vaya el HUD** ya cuenta (`kills.own_kills`), y la de un compañero al que
+  miras justo antes de reaparecer, no. Un mismo nombre leído de dos formas ya no son dos bajas (`kills.SAME_FALLEN`).
+- **Los Shorts de jugadas llevan la racha entera:** otra baja a menos de 20 s los alarga, hasta 75 s (`action.whole_streak`).
+- **Shorts de bajas:** si la pelea empezó con ayudas tuyas, también salen (`match_montage.with_assists_before`).
+- Los vídeos ya leídos no cambian solos: hay que volver a leerlos (borrar su `.bajas.json`).
+
+## Motor 3.39.0 + app 0.87.0 — 25 dic 2026 (se ve siempre qué está haciendo)
+Rezi (Apex 78): media hora en «Analizando el vídeo… 100 %» parecía colgado; estaba leyendo sus bajas.
+- **Cada paso dice lo que hace:** «Leyendo tus bajas: 50 de 146», «Pasando tu voz a texto… 40 %», «Eligiendo los mejores
+  momentos…», «Uniendo los trozos…» y la espera del resumen o de YouTube. Un paso acabado ya no se queda en el 100 %.
+- **Parar no tira la lectura de las bajas:** cada trozo leído se guarda al momento (`kill_reader.PartialReadings`) y la
+  próxima vez se sigue por donde iba.
+
 ## App 0.86.2 — 25 dic 2026 (títulos de GTA 3 #10)
 - Con el nombre del episodio sin escribir (« · GTA III #10») ya no queda un punto suelto en los títulos: salían
   «Resumen · · GTA III #10» y «· GTA III #10 9» (`publishing.without_loose_separators`).

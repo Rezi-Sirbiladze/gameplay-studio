@@ -1,5 +1,5 @@
-"""Pantalla de inicio: el vídeo, el enlace (si ya está subido) y dos botones, Crear todo y
-Subir todo. Cumple `HomeView`.
+"""Pantalla de inicio: el vídeo, el enlace (si ya está subido) y los botones: Crear todo, Subir
+todo y Preparar borradores (lo que ya se subió a mano). Cumple `HomeView`.
 
 Rezi (13 dic): «súper limpio». Nada más a la vista: el resto está en Configuración.
 Rezi (23 dic): «algo loco, limpio». Titular enorme y la pantalla entera se inunda del color de
@@ -21,8 +21,8 @@ from shorts.config import VIDEO_EXTENSIONS
 
 from ...domain import Progress
 from ...domain.plan_overview import PlanOverview
-from ...presenters.autopilot_presenter import Step
-from ..home_look import EMPTY, RUNNING, HomeLook, idle_look, running_step
+from ...presenters.autopilot_presenter import DRAFTS_STEP, Step
+from ..home_look import EMPTY, HomeLook, idle_look, running_look, running_step
 from ..theme import APP_NAME, color, title_font
 from .common import ElidedLabel, icon_button
 from .drop_zone import DropZone
@@ -47,6 +47,7 @@ class HomePage(QWidget):
     link_changed = Signal(str)
     create_requested = Signal()
     upload_requested = Signal()
+    drafts_requested = Signal()
     cancel_requested = Signal()
     settings_requested = Signal()
     open_output_requested = Signal()
@@ -61,6 +62,7 @@ class HomePage(QWidget):
         self._wide: Optional[bool] = None       # cómo está colocada (None = aún no se ha colocado)
         self._outcome_ok: Optional[bool] = None
         self._last_step: Optional[int] = None
+        self._last_drafts = False               # lo último fue «Preparar borradores»
         self._look: HomeLook = EMPTY
         self._previous_tone = EMPTY.tone
         self._flood = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=_FLOOD_MS)
@@ -95,12 +97,14 @@ class HomePage(QWidget):
     def set_actions(self, can_create: bool, can_upload: bool) -> None:
         self._create.setEnabled(can_create)
         self._upload.setEnabled(can_upload)
+        self._drafts.setEnabled(can_upload)
 
     def set_running(self, running: bool) -> None:
         """El color no cambia aquí: al acabar, el resultado llega justo después (`show_outcome`)."""
         self._running = running
         self._create.setVisible(not running)
         self._upload.setVisible(not running)
+        self._drafts.setVisible(not running)
         self._cancel.setVisible(running)
         self._link.setVisible(not running)
         self._drop.setEnabled(not running)
@@ -112,7 +116,8 @@ class HomePage(QWidget):
         step = running_step(steps)
         if step is not None:
             self._last_step = step
-            self._show_look(RUNNING[step])
+            self._last_drafts = steps[step].label == DRAFTS_STEP
+            self._show_look(running_look(step, steps[step].label))
 
     def show_progress(self, progress: Progress) -> None:
         percent = "" if progress.percent is None else f"  {progress.percent} %"
@@ -186,7 +191,7 @@ class HomePage(QWidget):
     # --- privados --------------------------------------------------------------------------
     def _refresh_look(self) -> None:
         if not self._running:
-            self._show_look(idle_look(self._has_video, self._outcome_ok, self._last_step))
+            self._show_look(idle_look(self._has_video, self._outcome_ok, self._last_step, self._last_drafts))
 
     def _show_look(self, look: HomeLook) -> None:
         self._headline.setText(look.headline)
@@ -236,6 +241,8 @@ class HomePage(QWidget):
         for index in range(self._buttons.count() - 1):          # el último es el hueco de la derecha
             self._buttons.setStretch(index, 0 if wide else 1)   # estrecha: a todo lo ancho
         self._buttons.setStretch(self._buttons.count() - 1, 1 if wide else 0)
+        self._drafts_row.setStretch(0, 0 if wide else 1)
+        self._drafts_row.setStretch(1, 1 if wide else 0)
         self._settings.setText(f" {_SETTINGS}" if wide else "")
         self._steps.set_stacked(not wide)
         self._root.setContentsMargins(*[_MARGIN if wide else _MARGIN_NARROW] * 4)
@@ -265,6 +272,10 @@ class HomePage(QWidget):
         self._upload.setToolTip("Sube a YouTube lo que hay en la carpeta de salida, programado (los Shorts al día que elijas "
                                 "en Configuración › Publicar, y el resumen), sin preguntar. Lo ya subido no se repite.")
         self._upload.clicked.connect(self.upload_requested)
+        self._drafts = PillButton("Preparar borradores", "list-video", hero=True, outlined=True)
+        self._drafts.setToolTip("¿Los has subido tú a mano y están en borrador? Les pone título, descripción, etiquetas, "
+                                "lista, miniatura y fecha. Los reconoce por el archivo: no les cambies el nombre.")
+        self._drafts.clicked.connect(self.drafts_requested)
         self._cancel = PillButton("Parar", "square", hero=True)
         self._cancel.clicked.connect(self.cancel_requested)
         self._cancel.setVisible(False)
@@ -297,9 +308,13 @@ class HomePage(QWidget):
         top.addWidget(self._settings)
         top.addWidget(self.theme_button)
 
-        self._actions = QWidget()
-        self._buttons = QHBoxLayout(self._actions)
-        self._buttons.setContentsMargins(0, 0, 0, 0)
+        self._actions, actions = _column(12)
+        self._buttons = QHBoxLayout()
+        actions.addLayout(self._buttons)
+        self._drafts_row = QHBoxLayout()       # debajo: tres en fila no caben en una columna
+        self._drafts_row.addWidget(self._drafts)
+        self._drafts_row.addStretch()
+        actions.addLayout(self._drafts_row)
         self._buttons.setSpacing(12)
         for button in (self._create, self._upload, self._cancel):
             self._buttons.addWidget(button)

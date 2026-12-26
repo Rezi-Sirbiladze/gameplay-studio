@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, List, Optional, Sequence, Tuple
 
-from ...domain.publishing import ExistingVideo, ScheduledVideo
+from ...domain.publishing import ChannelDraft, ExistingVideo, ScheduledVideo
 from ..contracts import PublishError, YouTubeAccount
 from .files import OAuthFiles
 
@@ -55,6 +55,10 @@ class GoogleYouTubeAccount(YouTubeAccount):
         """Siempre del canal (el calendario tiene que estar al día); guarda lo leído un rato."""
         from .api import scheduled_from
         return scheduled_from(self._recent_videos(fresh=True))
+
+    def channel_drafts(self) -> List[ChannelDraft]:
+        """Justo después de `scheduled_videos` reutiliza lo leído (no gasta otras ~110 unidades)."""
+        return self._api().drafts_among(self._recent_videos(fresh=False))
 
     def existing_video(self, video_id: str) -> ExistingVideo:
         return self._api().existing_video(video_id)

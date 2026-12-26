@@ -495,3 +495,11 @@ de v7** (sin volver a analizar) contra los finales vistos en los fotogramas:
   dos lados** no dan ni un falso en Apex 75, 76 y 77 (1.782 carteles); con una sola, tres. El buscador rápido (640 px) no ve
   «Mission passed» y ni a 960 px sale en todos los fotogramas: cada 0,5 s y aceptando la palabra suelta, 3 de 3.
   La pausa está a -90 dB y las cinemáticas entre -29 y -47. NTE 1 y Witcher, iguales; GTA 3 #9 pierde un Short (52:15).
+- Motor 3.39 (25 dic, Apex 78, 2 h 57 min): las bajas se leen a unos 4 trozos de un minuto por minuto (146 trozos); el motor lo
+  decía cada 10 y la app no lo recogía. **Lo que tarda minutos necesita su línea en `progress_parser` y guardarse según sale.**
+- Motor 3.40 (26 dic, Apex 78): dos bajas mal leídas porque su aviso se veía menos de 2 s (35:29 no salía; 1:51:23 se apuntaba
+  9 s tarde, y el trozo empezaba después). **Un aviso corto se escapa entre dos lecturas: tras los disparos, mirar cada segundo.**
+- App 0.89 (26 dic): la API de YouTube da un borrador de Studio como privado sin `publishAt`, igual que uno guardado como «Privado»,
+  y `videos.update` lo completa y lo programa (probado con un Short real). `fileDetails` trae el nombre y los bytes del
+  archivo si se subió a mano; en lo subido por la API el nombre no viene. **`videos.update` borra lo que no se le manda:** se lee
+  el vídeo justo antes y se conservan idioma, licencia e incrustación.

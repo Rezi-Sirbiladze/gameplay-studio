@@ -24,7 +24,8 @@ from .files import OAuthFiles  # noqa: F401 (se reexporta: auth.OAuthFiles)
 
 # Subir vídeos, leer el canal (qué hay programado) y meter lo subido en listas de reproducción.
 # Las listas (`playlistItems.insert`) solo admiten `youtube.force-ssl` o `youtube`: es un permiso
-# amplio, pero la app solo sube, lee, pone miniaturas y añade a listas; nunca borra ni edita.
+# amplio, pero la app solo sube, lee, pone miniaturas, añade a listas y completa borradores
+# («Preparar borradores»); nunca borra nada ni edita lo que ya tiene fecha o es público.
 SCOPES = ("https://www.googleapis.com/auth/youtube.upload",
           "https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/youtube.force-ssl")

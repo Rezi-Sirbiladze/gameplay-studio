@@ -183,7 +183,9 @@ class KillSettings:
     block: int = 60                        # Se lee por trozos de esto (s)...
     block_min_playing: float = 0.2         # ...con al menos esta parte jugando (con el HUD a la vista).
     probe_blocks: int = 8                  # Primero los de más disparos: sin una baja ahí, no se sigue.
-    every: float = 2.0                     # Un fotograma cada tanto: el aviso dura 3-4 s.
+    every: float = 2.0                     # Un fotograma cada tanto: el aviso dura 3-4 s...
+    closer_shots: int = 2                  # ...pero a veces se tapa antes (otra ventana, el inventario): si has
+                                           # disparado o han sonado estos golpes secos, se mira también el de en medio.
     width: int = 1280                      # Ancho al que se lee: el aviso mide un 2,5 % del alto.
     center: Zone = Zone(0.5, 0.36, 0.25, 0.49)       # La franja central baja: ahí salen los avisos.
     feed: Zone = Zone(0.3125, 0.17, 0.6875, 0.075)   # Arriba a la derecha, el registro de bajas...
@@ -258,6 +260,10 @@ class ScoringSettings:
     kills_short: int = 2                   # Bajas tuyas que necesita ese Short: una racha. Rezi (22 dic, Apex):
                                            # «si no es algo flipante no tiene sentido», «2 kills seguidas o
                                            # más mejor»; una suelta no es un Short. Sin rachas, ninguno.
+    streak_gap: int = 20                   # La racha sale entera: otra baja a menos de esto (s) de la primera o de
+                                           # la última del tramo lo alarga (Rezi, Apex 78: «se corta, falta
+                                           # otro kill»: la tercera era 19 s después)...
+    streak_max: int = 75                   # ...hasta esta duración (s).
     # Peleas por el sonido (`planning.fights`): si el vídeo las tiene, son la acción de verdad.
     fight_overlap: int = 10                # Un Short de acción tiene que pillar al menos estos s de
                                            # pelea... (Rezi, 22 dic, Witcher 1: de 7, cinco «no tienen

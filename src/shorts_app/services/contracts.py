@@ -14,7 +14,7 @@ from ..domain.matches import Match
 from ..domain.missions import Mission
 from ..domain.montage import MontageOptions, MontagePiece
 from ..domain.zone_names import ZoneEvent
-from ..domain.publishing import ExistingVideo, PlaylistTarget, PublishDraft, ScheduledVideo, UploadItem, UploadRecord
+from ..domain.publishing import ChannelDraft, ExistingVideo, PlaylistTarget, PublishDraft, ScheduledVideo, UploadItem, UploadRecord
 
 T = TypeVar("T")
 
@@ -375,6 +375,10 @@ class YouTubeAccount(ABC):
         """Los de `video_ids` que ya no están en el canal (borrados en YouTube Studio)."""
         return []
 
+    def channel_drafts(self) -> List[ChannelDraft]:
+        """Los vídeos privados y sin fecha del canal (subidos a mano y sin terminar)."""
+        return []
+
     @abstractmethod
     def video_thumbnail(self, video_id: str, destination: Path) -> Path:
         """Descarga la miniatura de un vídeo del canal (la más grande). Lanza `PublishError`."""
@@ -390,6 +394,15 @@ class VideoUploader(ABC):
     @abstractmethod
     def upload(self, item: UploadItem, on_progress: Callable[[int, int], None]) -> str:
         """`on_progress(bytes enviados, bytes totales)`."""
+
+    def channel_drafts(self) -> List[ChannelDraft]:
+        """Los vídeos privados y sin fecha del canal (subidos a mano y sin terminar)."""
+        return []
+
+    def complete_draft(self, item: UploadItem) -> None:
+        """Pone título, descripción, etiquetas y fecha a `item.video_id`. Antes comprueba que sigue
+        siendo un borrador de ese archivo; si no, lanza `PublishError` sin tocar nada."""
+        raise PublishError("Aquí no se pueden completar borradores.")
 
     @abstractmethod
     def set_thumbnail(self, video_id: str, image: Path) -> None:

@@ -13,14 +13,14 @@ import re
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..domain.chapters import VideoChapters, format_timestamp
 from ..domain.long_thumbnail import ThumbnailPlan, plan_thumbnail, thumbnail_file_name
 from ..domain.enemies import ENEMY_KINDS
 from ..domain.matches import is_match_video
 from ..domain.speakers import SPEAKER_KINDS
-from ..domain.publishing import (MONTAGE_FRAME_SECOND, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
+from ..domain.publishing import (MONTAGE_FRAME_SECOND, ChannelDraft, DraftMatches, match_drafts, clamp_per_day, thumbnail_second, ExistingVideo, LongSource, PlaylistTarget, LongTiming, MontageCandidate, PublishDraft, Schedule, ScheduledVideo,
                                  ShortCandidate, UploadItem, UploadKind, build_plan, earliest_day, first_free_day,
                                  format_day, chapter_number, summary_caption, is_unnamed_boss, montage_title, title_base, move, borrowed_title, game_of, next_long_title, ordered_shorts, parse_video_id, plan_problems,
                                  propose_short_titles, repeated_moments, short_boss, youtube_url)
@@ -46,6 +46,10 @@ LAST_TITLE = "ultimo_titulo"            # hasta la 0.79: uno para todos los jueg
 TITLES_BY_GAME = "titulos_por_juego"
 SHORTS_PER_DAY = "shorts_al_dia"
 SUMMARY_KIND = "resumen"        # el montaje que lleva la miniatura de la serie con «RESUMEN #N»
+
+NO_DRAFTS = ("No hay en tu canal ningún borrador de este vídeo. Sube a mano los archivos de la carpeta de salida sin "
+             "cambiarles el nombre, déjalos en borrador y vuelve a pulsar.")
+DRAFTS_SHOWN = 15               # títulos que caben en la pregunta; los demás, «y N más»
 
 ShortsReader = Callable[[Path, Path], List[ShortCandidate]]          # (salida, vídeo) → Shorts
 MontagesReader = Callable[[Path, Path], List[MontageCandidate]]      # (salida, vídeo) → montajes hechos
@@ -110,6 +114,7 @@ class PublishPresenter:
         self._previous_busy = False
         self._existing_busy = False
         self._existing_status = ""
+        self._looking: Optional[object] = None           # búsqueda de borradores en marcha (None = ninguna)
         self._finished_listeners: List[Callable[[bool], None]] = []
         self._plan_listeners: List[Callable[[Optional[PlanOverview]], None]] = []
 
@@ -134,9 +139,10 @@ class PublishPresenter:
         self._show()
 
     def is_busy(self) -> bool:
-        return self._job.is_running()
+        return self._job.is_running() or self._looking is not None
 
     def cancel(self) -> None:
+        self._looking = None          # lo que llegue de una búsqueda parada se ignora
         self._job.cancel()
 
     def save_preferences(self) -> None:
@@ -432,6 +438,84 @@ class PublishPresenter:
         self._start_upload(items)
         return None
 
+    # --- borradores subidos a mano (tercer botón de inicio) ------------------------------------
+    def prepare_drafts(self, done: Callable[[Optional[str]], None]) -> None:
+        """Completa y programa los vídeos de esta salida que ya están en el canal en borrador
+        (Rezi, 25 dic: subirlos a mano va mucho más rápido). Mirar el canal tarda: `done(None)` si
+        ha arrancado, `done("")` si el usuario dijo que no, o `done(por qué no se pudo)`."""
+        if self.is_busy():
+            done("Ya hay una subida en marcha.")
+            return
+        self.refresh()
+        problem = self.preparing() or " ".join(self._setup_problems())
+        if problem:
+            done(problem)
+            return
+        looking = self._looking = object()
+        video = self._video
+        ids = [i for i in (self._registry_id(f) for f in self._uploaded()) if i]
+
+        def look() -> tuple:
+            return self._account.scheduled_videos(), self._account.missing_videos(ids), self._account.channel_drafts()
+
+        def found(result: Optional[tuple], error: str) -> None:
+            if looking is not self._looking:
+                return                             # se paró mientras tanto
+            self._looking = None
+            if result is None:
+                done(f"No se pudo mirar el canal: {error}")
+            elif video != self._video:
+                done("Has cambiado de vídeo mientras se miraba el canal: vuelve a pulsar.")
+            else:
+                scheduled, missing, drafts = result
+                self._on_missing(missing, "")      # borrado en Studio y vuelto a subir a mano: ya no cuenta como subido
+                self._on_scheduled(scheduled, "")
+                done(self._complete_drafts(drafts))
+        self._tasks.run(look, found)
+
+    def _complete_drafts(self, drafts: Sequence[ChannelDraft]) -> Optional[str]:
+        matches = match_drafts({i.file: i.file.stat().st_size for i in self._plan() if i.file.is_file()}, drafts)
+        notes = self._draft_notes(matches, drafts)
+        if not matches.found:
+            return "\n\n".join([NO_DRAFTS, *notes])
+        items = [replace(i, video_id=matches.found[i.file].video_id) for i in self._plan(only=matches.found)]
+        problems = plan_problems(items, self._now())
+        if problems:
+            return "\n".join(problems)
+        if not self._view.confirm(self._drafts_question(items, notes)):
+            return ""
+        self._start_upload(items)
+        return None
+
+    def _draft_notes(self, matches: DraftMatches, drafts: Sequence[ChannelDraft]) -> List[str]:
+        notes = []
+        if matches.repeated:
+            names = ", ".join(f.name for f in matches.repeated)
+            notes.append(f"Están más de una vez en borrador y no se tocan: {names}. Borra las copias en YouTube Studio.")
+        unknown = sum(1 for d in drafts if not d.file_name)
+        if unknown:
+            notes.append(f"YouTube aún no dice de qué archivo {_are(unknown)}. Si acabas de "
+                         "subirlos, vuelve a pulsar en unos minutos.")
+        long_missing = (self._draft.long_source == LongSource.APP and self._draft.link_in_shorts and self._video
+                        and self._video not in matches.found and self._video not in self._uploaded())
+        if matches.found and long_missing:
+            notes.append("Ojo: saldrán sin el enlace del vídeo completo, que aún no está en YouTube. Si ya lo has "
+                         "subido, pega antes su enlace en inicio.")
+        return notes
+
+    def _drafts_question(self, items: Sequence[UploadItem], notes: Sequence[str]) -> str:
+        one = len(items) == 1
+        lines = [f"Se va{'' if one else 'n'} a completar {len(items)} borrador{'' if one else 'es'} de tu canal "
+                 f"«{self._channel}»:"]
+        lines += [f"• {i.title}: {format_day(i.publish_at, self._schedule)}" for i in items[:DRAFTS_SHOWN]]
+        if len(items) > DRAFTS_SHOWN:
+            lines.append(f"• y {len(items) - DRAFTS_SHOWN} más")
+        lines.append("\nSe cambian el título, la descripción, las etiquetas, la lista, la miniatura y la fecha: lo que "
+                     "tengan escrito ahora se sustituye. Los demás vídeos del canal no se tocan.")
+        lines += [f"\n{note}" for note in notes]
+        lines.append(f"\n¿Completar{'lo' if one else 'los'} y programar{'lo' if one else 'los'}?")
+        return "\n".join(lines)
+
     # --- subir -------------------------------------------------------------------------------
     def on_upload(self) -> None:
         if self.is_busy():
@@ -683,13 +767,18 @@ class PublishPresenter:
         return propose_short_titles(self._title_base(), ordered, self._chapter_list().chapters,
                                     self._names_of(SPEAKER_KINDS), self._enemies(), self._mission_names())
 
-    def _plan(self) -> List[UploadItem]:
+    def _plan(self, only: Optional[Collection[Path]] = None) -> List[UploadItem]:
+        """Lo que falta por subir; con `only`, solo esos archivos (con el título y el número que les
+        toca entre todos, y las fechas seguidas)."""
         day = self._first_day()
         if self._video is None or day is None:
             return []
         chapters = self._chapter_list()
+        skip = set(self._uploaded())
+        if only is not None:
+            skip |= {self._video, *(s.file for s in self._shorts), *(m.file for m in self._montages)} - set(only)
         items = build_plan(self._draft, self._video, chapters.text, self._shorts, chapters.chapters, day,
-                           self._schedule, uploaded=set(self._uploaded()), existing_long=self._existing,
+                           self._schedule, uploaded=skip, existing_long=self._existing,
                            speakers=self._names_of(SPEAKER_KINDS), enemies=self._enemies(),
                            missions=self._mission_names(),
                            montages=self._montages, previous=self._previous)
@@ -710,18 +799,25 @@ class PublishPresenter:
                                    source.title if source else "", summary_caption(self._series_title()),
                                    self._output, self._video)
 
-    def _blockers(self, items: Sequence[UploadItem]) -> List[str]:
+    def _setup_problems(self) -> List[str]:
+        """Lo que hace falta antes de mirar ningún plan: el vídeo, el canal y el vídeo completo."""
         if self._video is None:
             return [NO_VIDEO]
         if not self._channel:
             return ["Conecta antes el canal de YouTube."]
-        if self._first_day() is None:
-            return ["Aún no se sabe qué día toca: pulsa «Mirar en el canal» o elige el primer día."]
         if self._draft.long_source == LongSource.YOUTUBE:
             if not self._draft.existing_long_id:
                 return ["Pega el enlace del vídeo completo que ya está en YouTube."]
             if self._existing is None:
                 return [self._existing_status or "Falta leer el vídeo completo en YouTube."]
+        return []
+
+    def _blockers(self, items: Sequence[UploadItem]) -> List[str]:
+        problems = self._setup_problems()
+        if problems:
+            return problems
+        if self._first_day() is None:
+            return ["Aún no se sabe qué día toca: pulsa «Mirar en el canal» o elige el primer día."]
         if not items:
             return ["Ya está todo subido (o no hay nada marcado para subir)."]
         return plan_problems(items, self._now())
@@ -857,6 +953,10 @@ def _readers_by_kind(readers: Mapping[Sequence[str], Optional[NameReader]]) -> D
     """Tipo de Short → quién lee sus nombres (sin los lectores que no están instalados)."""
     return {kind: reader for kinds, reader in readers.items() if reader is not None and reader.available
             for kind in kinds}
+
+
+def _are(count: int) -> str:
+    return "es 1 borrador" if count == 1 else f"son {count} borradores"
 
 
 def _cover_note(plan: ThumbnailPlan) -> str:

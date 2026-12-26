@@ -21,7 +21,8 @@ class FakeView:
     def set_actions(self, can_create, can_upload): self.can_create, self.can_upload = can_create, can_upload
     def set_running(self, running): self.running = running
     def show_steps(self, steps): self.steps = steps
-    def show_progress(self, progress): pass
+    stages = ()
+    def show_progress(self, progress): self.stages += (progress.stage,)
     def show_outcome(self, ok, text): self.outcome = (ok, text)
     def show_error(self, message): self.errors.append(message)
     def show_plan(self, plan): self.plan = plan
@@ -54,6 +55,13 @@ class FakeSteps:
 
 
 class AutopilotTest(unittest.TestCase):
+    def test_the_summary_keeps_what_the_montage_says_it_is_doing(self):
+        """«Resumen…» tapaba el «Buscando…» que el montaje acababa de poner."""
+        self.presenter.on_context_changed(self.video, self.dir)
+        self.presenter.on_create()
+        self.presenter.on_shorts_finished(True)
+        self.assertEqual(self.view.stages, ("Shorts…",))
+
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.video = self.dir / "nte 1.mkv"

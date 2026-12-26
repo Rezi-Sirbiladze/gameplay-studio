@@ -30,7 +30,7 @@ gameplay-studio/
 
 ## Estado actual (23 dic 2026)
 
-- 898 tests (motor 3.38.1 + app 0.86.2), todos en verde (desde `src`:
+- 927 tests (motor 3.40.0 + app 0.89.0), todos en verde (desde `src`:
   `py -m unittest discover -s tests -t .`). Qué trae cada versión: [CHANGELOG.md](CHANGELOG.md).
 - Probado con NTE 1, GTA III 9 (comentado), The Witcher 11 y Apex Legends 75 (por partidas).
 - Vídeo de referencia: `nte 1.mkv` (2 h 26 min, 1440p60, 65 GB, 3 pistas de audio).

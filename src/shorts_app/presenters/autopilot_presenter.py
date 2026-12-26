@@ -1,4 +1,4 @@
-"""Los dos botones de la pantalla de inicio, sin Qt.
+"""Los botones de la pantalla de inicio, sin Qt.
 
 Rezi (13 dic): «súper limpio: subir vídeo y un botón que te genera resumen y Shorts y al
 terminar sube todo; la única opción a la vista, el enlace del vídeo si ya está subido».
@@ -12,6 +12,8 @@ través de `AutopilotSteps`, que la raíz de composición conecta con los presen
   el Resumen. 2. Resumen (si se lanzó): se espera a que acabe. Y para: toca revisar.
 - **Subir todo**: 3. sube lo que toca de la salida, programado, sin preguntar (pulsar el botón
   ya es la decisión).
+- **Preparar borradores** (Rezi, 25 dic): lo que ya subió él a mano y dejó en borrador; la app
+  le pone título, descripción, fecha… Ocupa el mismo paso que «Subir», con otro nombre.
 
 Todo lo demás (opciones, pines, capítulos, montajes sueltos, la cuenta de YouTube) está en
 la pantalla de configuración.
@@ -21,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Protocol
+from typing import Callable, List, Optional, Protocol
 
 from ..domain import Progress
 from ..domain.plan_overview import PlanOverview
@@ -56,6 +58,10 @@ class Step:
 
 LABELS = ("Shorts", "Resumen", "Subir a YouTube")
 SHORTS, SUMMARY, UPLOAD = range(3)
+DRAFTS_STEP = "Borradores"     # el tercer paso cuando no se sube: se completa lo subido a mano
+DRAFTS_DONE = "Listo: borradores completados y programados en YouTube."
+DRAFTS_STOPPED = ("No se completaron todos los borradores (el motivo, en Configuración › Publicar). Lo hecho se "
+                  "queda; pulsa otra vez «Preparar borradores» para seguir.")
 
 
 class HomeView(Protocol):
@@ -81,6 +87,7 @@ class AutopilotSteps(Protocol):
     def existing_link(self) -> str: ...
     def set_existing_link(self, text: str) -> None: ...
     def upload_all(self) -> Optional[str]: ...        # por qué no se pudo, o None si arrancó
+    def prepare_drafts(self, done: Callable[[Optional[str]], None]) -> None: ...   # None = arrancó; "" = no quiso
     def preparing(self) -> str: ...                   # "" = listo para subir; si no, qué falta
     def busy(self) -> bool: ...
     def cancel_all(self) -> None: ...
@@ -94,6 +101,7 @@ class AutopilotPresenter:
         self._is_file = False
         self._current: Optional[int] = None          # paso en marcha (None = parado)
         self._states: List[Step] = [Step(label) for label in LABELS]
+        self._drafts = False                         # el tercer paso es «Preparar borradores», no subir
         self._plan: Optional[PlanOverview] = None    # lo que haría «Subir todo» (lo manda Publicar)
 
     # --- estado ------------------------------------------------------------------------------
@@ -127,7 +135,7 @@ class AutopilotPresenter:
         none = self._steps.shorts_made() == 0
         self._set(SHORTS, StepState.DONE, "ninguna jugada daba para un Short" if none else "")
         if self._steps.montage_running():
-            self._run(SUMMARY)
+            self._run(SUMMARY, announce=False)     # el montaje ya ha dicho qué está haciendo
         else:
             self._set(SUMMARY, StepState.SKIPPED, "ya estaba hecho o no había nada que juntar")
             self._end(not none, NOTHING_CREATED if none else CREATED)
@@ -149,7 +157,13 @@ class AutopilotPresenter:
     def on_upload_finished(self, ok: bool) -> None:
         if self._current != UPLOAD:
             return
-        if ok:
+        if self._drafts:
+            if ok:
+                self._set(UPLOAD, StepState.DONE)
+                self._end(True, DRAFTS_DONE)
+            else:
+                self._fail(UPLOAD, DRAFTS_STOPPED)
+        elif ok:
             self._set(UPLOAD, StepState.DONE)
             self._end(True, "Listo: todo subido y programado en YouTube.")
         else:
@@ -184,10 +198,26 @@ class AutopilotPresenter:
         if waiting:
             self._view.show_error(waiting + " Vuelve a pulsar en unos segundos.")
             return
+        self._drafts = False
         self._set(UPLOAD, StepState.PENDING)
         self._view.show_outcome(None, "")
         self._view.set_running(True)
         self._upload()
+
+    def on_prepare_drafts(self) -> None:
+        """Busca en el canal los borradores de esta salida y los completa (antes enseña cuáles)."""
+        if not self._can_act():
+            return
+        waiting = self._steps.preparing()
+        if waiting:
+            self._view.show_error(waiting + " Vuelve a pulsar en unos segundos.")
+            return
+        self._drafts = True
+        self._view.show_outcome(None, "")
+        self._view.set_running(True)
+        self._run(UPLOAD, announce=False)
+        self._view.show_progress(Progress("Buscando tus borradores en YouTube…", None))
+        self._steps.prepare_drafts(self._on_drafts)
 
     def on_cancel(self) -> None:
         if self.is_running() and self._view.confirm("¿Parar? Lo que ya esté hecho o subido se queda."):
@@ -197,6 +227,15 @@ class AutopilotPresenter:
             assert step is not None
             self._set(step, StepState.FAILED, "parado")
             self._end(False, "Parado.")
+
+    def _on_drafts(self, problem: Optional[str]) -> None:
+        if problem is None or not self.is_running():
+            return                       # arrancó: el final llega por `on_upload_finished`
+        self._drafts = False
+        self._set(UPLOAD, StepState.PENDING)
+        self._end(None, "")
+        if problem:
+            self._view.show_error(problem)
 
     # --- privados ----------------------------------------------------------------------------
     def _show_plan(self) -> None:
@@ -229,11 +268,12 @@ class AutopilotPresenter:
         elif problem:
             self._fail(UPLOAD, f"No se ha subido nada: {problem} {FIX_IN_SETTINGS}")
 
-    def _run(self, step: int) -> None:
+    def _run(self, step: int, announce: bool = True) -> None:
         self._current = step
         self._show_plan()
         self._set(step, StepState.RUNNING)
-        self._view.show_progress(Progress(f"{LABELS[step]}…", None))
+        if announce:
+            self._view.show_progress(Progress(f"{LABELS[step]}…", None))
 
     def _fail(self, step: int, text: str) -> None:
         self._set(step, StepState.FAILED)
@@ -247,10 +287,12 @@ class AutopilotPresenter:
         self._refresh_button()
 
     def _set(self, step: int, state: StepState, note: str = "") -> None:
-        self._states[step] = Step(LABELS[step], state, note)
+        label = DRAFTS_STEP if step == UPLOAD and self._drafts else LABELS[step]
+        self._states[step] = Step(label, state, note)
         self._view.show_steps(list(self._states))
 
     def _reset(self) -> None:
+        self._drafts = False
         self._states = [Step(label) for label in LABELS]
         self._view.show_steps(list(self._states))
         self._view.show_outcome(None, "")

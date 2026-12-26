@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence, TextIO
 
 from .domain.publishing import (PlaylistTarget, Schedule, UploadItem, UploadKind, UploadRecord, fill_long_link,
-                                format_day)
+                                format_day, match_drafts)
 from .services.contracts import FrameMaker, PublishError, PublishStopped, UploadRegistry, VideoUploader
 from .services.upload_plan import load_plan
 from .services.upload_registry import REGISTRY_FILE, JsonUploadRegistry
@@ -86,20 +86,27 @@ def upload_all(items: Sequence[UploadItem], long_video: Optional[Path], uploader
     if problem:
         say(f"ERROR: {problem}")
         return 1
+    try:
+        items = _with_drafts(items, uploader, registry)
+    except PublishError as exc:         # sin saberlo, se subiría otra vez lo que ya se subió a mano
+        say(f"ERROR: No se pudo mirar si hay borradores en el canal: {exc}")
+        return 1
     playlists = _playlists(uploader, extras.playlist, say) if any(registry.get(i.file) is None for i in items) else []
     run = _Run(uploader, registry, extras, playlists, say, _known_url(registry, long_video))
     total_bytes = sum(_size(item.file) for item in items) or 1
     done_bytes = 0
-    uploaded, skipped, failed = 0, 0, 0
+    uploaded, completed, skipped, failed = 0, 0, 0, 0
     for number, item in enumerate(items, start=1):
-        say(f"[{number}/{len(items)}] «{item.title}»")
+        say(f"[{number}/{len(items)}] {DRAFT_MARK if item.video_id else ''}«{item.title}»")
         previous = registry.get(item.file)
         if previous:
             say(f"  Ya estaba subido: {previous.url}")
             skipped += 1
         else:
             outcome = run.upload(item, _progress_printer(say, done_bytes, total_bytes))
-            if outcome == _DONE:
+            if outcome == _DONE and item.video_id:
+                completed += 1
+            elif outcome == _DONE:
                 uploaded += 1
             else:
                 failed += 1
@@ -111,7 +118,9 @@ def upload_all(items: Sequence[UploadItem], long_video: Optional[Path], uploader
         done_bytes += _size(item.file)
     if run.pending:
         _put_when_processed(uploader, run.pending, say, extras)
-    summary = f"{uploaded} subidos" + (f", {skipped} ya estaban" if skipped else "") + \
+    summary = (f"{uploaded} subidos" if uploaded or not completed else "") + \
+              (", " if uploaded and completed else "") + \
+              (f"{completed} borradores completados" if completed else "") + (f", {skipped} ya estaban" if skipped else "") + \
               (f", {failed} con error" if failed else "")
     say(f"\nTerminado: {summary}.")
     return 1 if failed else 0
@@ -139,7 +148,12 @@ class _Run:
         if item.kind in (UploadKind.SHORT, UploadKind.MONTAGE):   # llevan el enlace al vídeo completo
             item = _with_description(item, fill_long_link(item.description, self._long_url))
         try:
-            video_id = self._uploader.upload(item, on_progress)
+            if item.video_id == REPEATED_DRAFT:
+                raise PublishError("está más de una vez en borrador en el canal: borra las copias en YouTube Studio.")
+            if item.video_id:
+                self._uploader.complete_draft(item)
+                on_progress(_size(item.file), _size(item.file))
+            video_id = item.video_id or self._uploader.upload(item, on_progress)
         except PublishError as exc:
             say(f"  ERROR en «{item.title}»: {exc}")
             if isinstance(exc, PublishStopped):
@@ -155,7 +169,7 @@ class _Run:
             say("Se para la subida para no repetir vídeos. Apunta ese enlace antes de volver a subir.")
             return _STOP
         when = f"programado {format_day(item.publish_at, self._schedule)}" if item.publish_at else "público"
-        say(f"  Subido: {record.url} · {when}")
+        say(f"  {'Completado' if item.video_id else 'Subido'}: {record.url} · {when}")
         if item.kind == UploadKind.LONG:
             self._long_url = record.url
         self._thumbnail(item, video_id)
@@ -170,6 +184,21 @@ class _Run:
             image = extras.frames.frame(item.file, item.thumbnail_at, extras.thumbnails_dir / f"{item.file.stem}.jpg")
             if image:
                 self.pending.append((video_id, image, item.title))
+
+
+DRAFT_MARK = "Borrador "        # «[1/3] Borrador «título»»: la barra dice «Preparando», no «Subiendo»
+REPEATED_DRAFT = "repetido"     # en vez del id: hay varios iguales y no se sabe cuál completar
+
+
+def _with_drafts(items: Sequence[UploadItem], uploader: VideoUploader, registry: UploadRegistry) -> List[UploadItem]:
+    """Lo que ya está en el canal en borrador (subido a mano) se completa, no se sube otra vez."""
+    pending = [i for i in items if not i.video_id and registry.get(i.file) is None and i.file.is_file()]
+    if not pending:
+        return list(items)
+    matches = match_drafts({i.file: _size(i.file) for i in pending}, uploader.channel_drafts())
+    ids = {**{file: draft.video_id for file, draft in matches.found.items()},
+           **{file: REPEATED_DRAFT for file in matches.repeated}}
+    return [replace(i, video_id=ids[i.file]) if i in pending and i.file in ids else i for i in items]
 
 
 def _put_thumbnail(uploader: VideoUploader, video_id: str, image: Path, say: Callable[[str], None]) -> None:

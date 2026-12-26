@@ -36,7 +36,8 @@ def save_plan(path: Path, items: Sequence[UploadItem], long_video: Optional[Path
                     "publicacion": i.publish_at.isoformat() if i.publish_at else None,
                     "clip": i.clip_kind, "inicio": i.start,
                     "miniatura": str(i.thumbnail) if i.thumbnail else None,
-                    "etiquetas": list(i.tags), "momento_miniatura": i.thumbnail_at} for i in items],
+                    "etiquetas": list(i.tags), "momento_miniatura": i.thumbnail_at,
+                    "borrador": i.video_id} for i in items],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -51,7 +52,8 @@ def load_plan(path: Path) -> UploadPlan:
                             str(v.get("clip", "")), int(v.get("inicio", 0)),
                             Path(v["miniatura"]) if v.get("miniatura") else None,
                             tuple(str(t) for t in v.get("etiquetas", [])),
-                            float(v["momento_miniatura"]) if v.get("momento_miniatura") is not None else None)
+                            float(v["momento_miniatura"]) if v.get("momento_miniatura") is not None else None,
+                            str(v.get("borrador", "")))
                  for v in data["videos"]]
         long_video = Path(data["video_largo"]) if data.get("video_largo") else None
         playlist = data.get("lista") or {}

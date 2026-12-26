@@ -96,6 +96,9 @@ class _AutopilotSteps:
     def upload_all(self) -> Optional[str]:
         return self._publish.upload_without_asking()
 
+    def prepare_drafts(self, done: Callable[[Optional[str]], None]) -> None:
+        self._publish.prepare_drafts(done)
+
     def preparing(self) -> str:
         return self._publish.preparing()
 
@@ -300,6 +303,7 @@ def _connect_autopilot(window: MainWindow, main: MainPresenter, montage: Montage
     home = window.home_page
     home.create_requested.connect(autopilot.on_create)
     home.upload_requested.connect(autopilot.on_upload)
+    home.drafts_requested.connect(autopilot.on_prepare_drafts)
     home.cancel_requested.connect(autopilot.on_cancel)
     home.link_changed.connect(autopilot.on_link_changed)
     main.add_context_listener(autopilot.on_context_changed)

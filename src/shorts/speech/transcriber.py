@@ -18,6 +18,7 @@ from ..config import SpeechSettings
 from .transcript import Word
 
 Logger = Callable[[str], None]
+SAMPLE_RATE = 16000        # Hz: el WAV que espera Whisper
 
 
 def available() -> bool:
@@ -43,6 +44,14 @@ class WhisperTranscriber:
     def __init__(self, settings: SpeechSettings, log: Logger = print) -> None:
         self._s = settings
         self._log = log
+        self._said = 0
+
+    def _say_progress(self, share: float) -> None:
+        """«  Tu voz: 40 %», cada 5 %. Formato fijo: la app lo enseña."""
+        percent = min(100, int(share * 20) * 5)
+        if percent > self._said:
+            self._said = percent
+            self._log(f"  Tu voz: {percent} %")
 
     def transcribe(self, wav: Path) -> List[Word]:
         """`wav`: PCM mono de 16 kHz (lo que espera Whisper)."""
@@ -55,12 +64,17 @@ class WhisperTranscriber:
         for device, compute in (("cuda", "float16"), ("cpu", "int8")):
             if self._s.device not in ("auto", device):
                 continue
+            self._said = 0
             try:
                 model = WhisperModel(self._s.model, device=device, compute_type=compute)
                 segments, _ = model.transcribe(audio, language=self._s.language or None,
                                                vad_filter=True, word_timestamps=True)
-                return [Word(round(w.start, 2), round(w.end, 2), w.word.strip())
-                        for segment in segments for w in (segment.words or []) if w.word.strip()]
+                words: List[Word] = []
+                for segment in segments:       # Whisper va sacando las frases según las oye
+                    words += [Word(round(w.start, 2), round(w.end, 2), w.word.strip())
+                              for w in (segment.words or []) if w.word.strip()]
+                    self._say_progress(segment.end * SAMPLE_RATE / max(1, len(audio)))
+                return words
             except (RuntimeError, ValueError, OSError) as exc:
                 if device == "cpu" or self._s.device == "cuda":
                     raise

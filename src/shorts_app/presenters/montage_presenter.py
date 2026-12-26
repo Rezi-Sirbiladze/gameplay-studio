@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from shorts.sources import chapter_of
 
-from ..domain import MontageRequest, format_hms
+from ..domain import MontageRequest, Progress, format_hms
 from ..domain.chapters import VideoChapters
 from ..domain.deaths import all_deaths
 from ..domain.matches import is_match_video
@@ -41,6 +41,9 @@ NOTHING = {
 }
 
 SEARCHING_DEATHS = "Buscando tus muertes y fallos en el vídeo para el resumen (solo la primera vez, unos minutos)…"
+# Lo que se ve en la barra mientras la tanda espera a una búsqueda (minutos sin otra señal de vida).
+STAGE_SEARCHING = "Buscando en el vídeo lo que falta para el resumen (unos minutos)…"
+STAGE_CHAPTERS = "Preparando el resumen…"
 TOO_SHORT = "Solo sale {}: muy poco para un vídeo (puedes crearlo igualmente)."
 
 KIND_NAMES = {MontageKind.FIGHTS: "Peleas", MontageKind.STORY: "Historia", MontageKind.SUMMARY: "Resumen",
@@ -311,13 +314,19 @@ class MontagePresenter:
         if {MontageKind.SUMMARY, MontageKind.DEATHS} & set(kinds) and self._deaths is not None and self._video is not None \
                 and not self._searched(self._video):
             self._view.show_result(None, SEARCHING_DEATHS)
+            self._view.show_progress(Progress(STAGE_SEARCHING, None))
             video, batch = self._video, self._batch
-            self._scan(video, lambda: self._when_chapters_ready(lambda: self._after_deaths(video, batch)))
+            self._scan(video, lambda: self._after_scan(video, batch))
             return
         if self._video is None:
             self._next_in_batch()
             return
-        video, batch = self._video, self._batch
+        self._after_scan(self._video, self._batch)
+
+    def _after_scan(self, video: Path, batch: _Batch) -> None:
+        """Ya buscados los carteles: faltan los capítulos (si aún se están leyendo, se espera)."""
+        if self._batch is batch:
+            self._view.show_progress(Progress(STAGE_CHAPTERS, None))
         self._when_chapters_ready(lambda: self._after_deaths(video, batch))
 
     def on_generation_started(self, video: Path) -> None:

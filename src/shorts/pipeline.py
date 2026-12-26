@@ -168,13 +168,16 @@ class ShortsPipeline:
             started = time.monotonic()
             playing = playing_seconds(DeadTime(d).seconds(signals), signals.hud, d, signals.duration)
             reader = KillReader(self._ffmpeg, self._settings.kills, log=self._log)
-            found = reader.read(video, playing, signals.loudness_db, signals.hud, signals.shots)
+            partial = kill_reader.PartialReadings(output, video, self._settings.kills)
+            found = reader.read(video, playing, signals.loudness_db, signals.hud, signals.shots, partial)
             found = played_notices(found, spectating(signals, d))
             self._log(f"  Tus bajas: {len(found.kills)} en {_hms(int(time.monotonic() - started))}.")
             try:
                 kill_reader.save_notices(output, video, found)
             except OSError:
                 pass
+            else:
+                partial.discard()      # ya está entero en el otro archivo
             return list(found.kills)
         found = played_notices(found, spectating(signals, d))      # leídas antes de saber quién jugaba
         if found.kills:
